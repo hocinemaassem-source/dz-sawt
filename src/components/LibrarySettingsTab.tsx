@@ -20,6 +20,7 @@ import {
   testColabConnection,
 } from '../services/colabApi';
 import { saveAudioToDevice } from '../services/fileSaver';
+import { testFreeDeviceTTS } from '../services/freeTts';
 import type { AppSettings, AudioClip, AudioProvider, TabId } from '../types';
 import { AudioPlayerCard } from './AudioPlayerCard';
 import { ErrorBanner } from './ErrorBanner';
@@ -107,6 +108,22 @@ export function LibrarySettingsTab({
     setIsTestingConnection(true);
     setSettingsError(null);
     setLastLatencyMs(null);
+
+    if (activeProvider === 'free') {
+      const freeResult = await testFreeDeviceTTS();
+      setIsTestingConnection(false);
+      if (freeResult.ok) {
+        onToast('success', freeResult.messageAr);
+      } else {
+        setSettingsError({
+          message: freeResult.messageAr,
+          retryAction: () => {
+            void handleTestConnection();
+          },
+        });
+      }
+      return;
+    }
 
     const result =
       activeProvider === 'colab'
@@ -292,38 +309,60 @@ export function LibrarySettingsTab({
           <span className="block text-xs font-bold text-slate-700 dark:text-slate-200">
             مزوّد التوليد النشط
           </span>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2">
             <button
               type="button"
               onClick={() => {
-                setActiveProvider('colab');
+                setActiveProvider('free');
                 setSettingsError(null);
               }}
-              aria-pressed={activeProvider === 'colab'}
+              aria-pressed={activeProvider === 'free'}
               className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-bold transition active:scale-95 ${
-                activeProvider === 'colab'
+                activeProvider === 'free'
                   ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                   : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-[#0F172A]/60 dark:text-slate-300'
               }`}
             >
-              Google Colab
+              مجاني (بدون مفتاح)
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveProvider('cloud');
-                setSettingsError(null);
-              }}
-              aria-pressed={activeProvider === 'cloud'}
-              className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-bold transition active:scale-95 ${
-                activeProvider === 'cloud'
-                  ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                  : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-[#0F172A]/60 dark:text-slate-300'
-              }`}
-            >
-              Cloud TTS (API)
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveProvider('colab');
+                  setSettingsError(null);
+                }}
+                aria-pressed={activeProvider === 'colab'}
+                className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-bold transition active:scale-95 ${
+                  activeProvider === 'colab'
+                    ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-[#0F172A]/60 dark:text-slate-300'
+                }`}
+              >
+                Google Colab
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveProvider('cloud');
+                  setSettingsError(null);
+                }}
+                aria-pressed={activeProvider === 'cloud'}
+                className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-bold transition active:scale-95 ${
+                  activeProvider === 'cloud'
+                    ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-[#0F172A]/60 dark:text-slate-300'
+                }`}
+              >
+                Cloud TTS (API)
+              </button>
+            </div>
           </div>
+          {activeProvider === 'free' && (
+            <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+              يعمل مباشرة على جهازك باللغة العربية (ar-DZ / ar-SA) مجاناً وبدون أي مفتاح API أو خادم.
+            </p>
+          )}
         </div>
 
         <div className="space-y-1.5">
@@ -351,7 +390,7 @@ export function LibrarySettingsTab({
             className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200"
           >
             <KeyRound className="h-4 w-4 text-amber-500" aria-hidden="true" />
-            <span>مفتاح Cloud API (Gemini أو OpenAI)</span>
+            <span>مفتاح Cloud API (Google Gemini أو OpenAI)</span>
           </label>
           <div className="relative flex items-center" dir="ltr">
             <input
@@ -359,7 +398,7 @@ export function LibrarySettingsTab({
               type={showKey ? 'text' : 'password'}
               value={cloudApiKey}
               onChange={(e) => setCloudApiKey(e.target.value)}
-              placeholder="AIza... أو sk-..."
+              placeholder="AQ... أو AIza... (مجاني من Google)"
               autoComplete="off"
               className="min-h-[46px] w-full rounded-2xl border border-slate-200 bg-slate-50 pe-12 ps-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 dark:border-slate-700 dark:bg-[#0F172A]/80 dark:text-slate-100"
             />

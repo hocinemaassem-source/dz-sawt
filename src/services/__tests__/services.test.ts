@@ -3,6 +3,7 @@ import {
   detectCloudVendor,
   generateCloudTTS,
   preprocessDarjaText,
+  testCloudConnection,
 } from '../cloudApi';
 import {
   generateColabSTS,
@@ -13,6 +14,10 @@ import {
 import { buildClipFilename } from '../fileSaver';
 
 describe('Darja text pre-processor & Cloud TTS helpers', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('cleans noisy symbols, tatweel, and adds natural pause commas before Darja connectors', () => {
     const input = '***واش راكمـــ خاوتي!!!   بصح اليوم كاين عرض هايل مبعد تشوفو***';
     const output = preprocessDarjaText(input);
@@ -23,9 +28,28 @@ describe('Darja text pre-processor & Cloud TTS helpers', () => {
     expect(output.endsWith('.')).toBe(true);
   });
 
-  it('detects Gemini vs OpenAI cloud vendors from API key prefix', () => {
+  it('detects Google (AQ. and AIza) vs OpenAI cloud vendors from API key prefix', () => {
+    expect(detectCloudVendor('AQ.Ab8RN6TestKey123')).toBe('gemini');
     expect(detectCloudVendor('AIzaSyTestKey123')).toBe('gemini');
     expect(detectCloudVendor('sk-proj-test123')).toBe('openai');
+  });
+
+  it('sends Google AQ. API key via x-goog-api-key header in testCloudConnection', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ models: [] }), { status: 200 })
+      );
+
+    const res = await testCloudConnection('AQ.Ab8RN6TestKey123');
+    expect(res.ok).toBe(true);
+    expect(res.vendor).toBe('gemini');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models'
+    );
+    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
+    expect(headers['x-goog-api-key']).toBe('AQ.Ab8RN6TestKey123');
   });
 
   it('rejects empty cloud API key with clear Arabic error', async () => {

@@ -40,7 +40,7 @@ export interface AudioClip {
   createdAt: number;
 }
 
-export type AudioProvider = 'colab' | 'cloud';
+export type AudioProvider = 'free' | 'colab' | 'cloud';
 
 export interface AppSettings {
   colabBaseUrl: string;

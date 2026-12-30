@@ -78,7 +78,11 @@ export function preprocessDarjaText(rawText: string): string {
 }
 
 export function detectCloudVendor(apiKey: string): CloudVendor {
-  return apiKey.trim().startsWith('AIza') ? 'gemini' : 'openai';
+  const trimmed = apiKey.trim();
+  if (trimmed.startsWith('AIza') || trimmed.startsWith('AQ.')) {
+    return 'gemini';
+  }
+  return 'openai';
 }
 
 function mapPresetToOpenAIVoice(presetId: string): string {
@@ -143,7 +147,7 @@ async function fetchWithTimeout(
 }
 
 /**
- * Verifies the user-provided Cloud API key (Gemini or OpenAI) without hardcoding any credentials.
+ * Verifies the user-provided Cloud API key (Google AQ./AIza or optional OpenAI sk-) without hardcoding any credentials.
  */
 export async function testCloudConnection(
   apiKey: string
@@ -152,7 +156,7 @@ export async function testCloudConnection(
   if (!trimmedKey) {
     return {
       ok: false,
-      messageAr: 'يرجى إدخال مفتاح Cloud API (Gemini أو OpenAI) أولاً.',
+      messageAr: 'يرجى إدخال مفتاح Google API (AQ... أو AIza...) أو مفتاح OpenAI أولاً.',
     };
   }
 
@@ -163,8 +167,11 @@ export async function testCloudConnection(
     const res =
       vendor === 'gemini'
         ? await fetchWithTimeout(
-            `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(trimmedKey)}`,
-            { method: 'GET' },
+            'https://generativelanguage.googleapis.com/v1beta/models',
+            {
+              method: 'GET',
+              headers: { 'x-goog-api-key': trimmedKey },
+            },
             CONNECTION_TIMEOUT_MS
           )
         : await fetchWithTimeout(
@@ -192,7 +199,7 @@ export async function testCloudConnection(
       };
     }
 
-    const vendorLabel = vendor === 'gemini' ? 'Gemini TTS' : 'OpenAI TTS';
+    const vendorLabel = vendor === 'gemini' ? 'Google Gemini TTS' : 'OpenAI TTS';
     return {
       ok: true,
       vendor,
@@ -216,7 +223,7 @@ export async function testCloudConnection(
 }
 
 /**
- * Generates TTS audio via Gemini TTS or OpenAI-compatible TTS using the user's API key.
+ * Generates TTS audio via Google Gemini TTS (AQ. / AIza via x-goog-api-key) or optional OpenAI-compatible TTS.
  */
 export async function generateCloudTTS({
   apiKey,
@@ -241,10 +248,13 @@ export async function generateCloudTTS({
     if (vendor === 'gemini') {
       const voiceName = mapPresetToGeminiVoice(voice);
       const res = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(trimmedKey)}`,
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent',
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': trimmedKey,
+          },
           body: JSON.stringify({
             contents: [{ parts: [{ text: processedText }] }],
             generationConfig: {

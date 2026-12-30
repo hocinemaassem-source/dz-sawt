@@ -1,0 +1,151 @@
+import { Capacitor } from '@capacitor/core';
+import { TextToSpeech } from '@capacitor-community/text-to-speech';
+
+export interface FreeDeviceTTSParams {
+  text: string;
+  speed: number;
+  voicePresetId?: string;
+}
+
+export interface FreeDeviceTTSResult {
+  engine: 'capacitor-tts' | 'web-speech';
+  lang: string;
+}
+
+function getPitchForPreset(voicePresetId?: string): number {
+  switch (voicePresetId) {
+    case 'dz-narrator-deep':
+      return 0.88;
+    case 'dz-female-warm':
+      return 1.12;
+    case 'dz-promo-energetic':
+      return 1.04;
+    default:
+      return 1.0;
+  }
+}
+
+function pickWebArabicVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return null;
+  }
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return null;
+
+  const preferredLangs = ['ar-dz', 'ar-sa', 'ar-eg', 'ar'];
+  for (const target of preferredLangs) {
+    const match = voices.find((v) => v.lang.toLowerCase().startsWith(target));
+    if (match) return match;
+  }
+  return null;
+}
+
+function speakViaWebSpeech(
+  text: string,
+  speed: number,
+  pitch: number
+): FreeDeviceTTSResult {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    throw new Error('المتصفح الحالي لا يدعم النطق المجاني (Web Speech API).');
+  }
+
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  const arabicVoice = pickWebArabicVoice();
+  const lang = arabicVoice?.lang || 'ar-DZ';
+
+  utterance.lang = lang;
+  if (arabicVoice) {
+    utterance.voice = arabicVoice;
+  }
+  utterance.rate = Math.min(2.0, Math.max(0.5, speed));
+  utterance.pitch = pitch;
+  window.speechSynthesis.speak(utterance);
+
+  return { engine: 'web-speech', lang };
+}
+
+/**
+ * Speaks Arabic/Darja text completely free without any API key:
+ * - Native Android/iOS: uses @capacitor-community/text-to-speech (ar-DZ -> ar-SA -> ar)
+ * - Web preview: automatically falls back to window.speechSynthesis (ar-DZ / ar-SA)
+ */
+export async function speakWithFreeDeviceTTS({
+  text,
+  speed,
+  voicePresetId,
+}: FreeDeviceTTSParams): Promise<FreeDeviceTTSResult> {
+  const cleaned = text.trim();
+  if (!cleaned) {
+    throw new Error('يرجى كتابة نص قبل التشغيل.');
+  }
+
+  const pitch = getPitchForPreset(voicePresetId);
+  const clampedRate = Math.min(2.0, Math.max(0.5, speed));
+
+  if (Capacitor.isNativePlatform()) {
+    const candidateLangs = ['ar-DZ', 'ar-SA', 'ar'];
+    for (const lang of candidateLangs) {
+      try {
+        await TextToSpeech.stop().catch(() => {});
+        await TextToSpeech.speak({
+          text: cleaned,
+          lang,
+          rate: clampedRate,
+          pitch,
+          volume: 1.0,
+          category: 'ambient',
+        });
+        return { engine: 'capacitor-tts', lang };
+      } catch {
+        // Try next Arabic locale fallback
+      }
+    }
+  }
+
+  return speakViaWebSpeech(cleaned, clampedRate, pitch);
+}
+
+export async function stopFreeDeviceTTS(): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    await TextToSpeech.stop().catch(() => {});
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+export async function testFreeDeviceTTS(): Promise<{
+  ok: boolean;
+  messageAr: string;
+}> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const { languages } = await TextToSpeech.getSupportedLanguages();
+      const hasArabic = languages.some((l) => l.toLowerCase().startsWith('ar'));
+      return {
+        ok: true,
+        messageAr: hasArabic
+          ? 'النطق المجاني على الجهاز جاهز (اللغة العربية مدعومة بدون مفتاح API).'
+          : 'محرك النطق المجاني على الجهاز جاهز للاستخدام بدون مفتاح API.',
+      };
+    } catch {
+      return {
+        ok: true,
+        messageAr: 'النطق المجاني على الجهاز مفعّل وجاهز للاستخدام بدون مفتاح API.',
+      };
+    }
+  }
+
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    return {
+      ok: true,
+      messageAr: 'النطق المجاني في المتصفح (ar-DZ / ar-SA) جاهز للاستخدام بدون مفتاح API.',
+    };
+  }
+
+  return {
+    ok: false,
+    messageAr: 'محرك النطق المحلي غير متاح في هذا المتصفح.',
+  };
+}

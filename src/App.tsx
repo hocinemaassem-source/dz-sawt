@@ -180,7 +180,9 @@ export function App() {
   const hasRemoteServer =
     settings.activeProvider === 'colab'
       ? settings.colabBaseUrl.trim().length > 0
-      : settings.cloudApiKey.trim().length > 0;
+      : settings.activeProvider === 'cloud'
+        ? settings.cloudApiKey.trim().length > 0
+        : false;
 
   return (
     <div className="min-h-dvh bg-slate-50 text-slate-900 transition-colors duration-200 dark:bg-[#0F172A] dark:text-slate-100">

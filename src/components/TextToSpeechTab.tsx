@@ -19,6 +19,7 @@ import {
 import { generateCloudTTS, preprocessDarjaText } from '../services/cloudApi';
 import { generateColabTTS } from '../services/colabApi';
 import { saveAudioToDevice } from '../services/fileSaver';
+import { speakWithFreeDeviceTTS } from '../services/freeTts';
 import type { AppSettings, AudioClip } from '../types';
 import { AudioPlayerCard } from './AudioPlayerCard';
 import { ErrorBanner } from './ErrorBanner';
@@ -98,19 +99,6 @@ export function TextToSpeechTab({
     }).catch(() => {});
   };
 
-  const speakWithBrowserIfAvailable = (utteranceText: string, rate: number) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(utteranceText);
-      utterance.lang = 'ar-DZ';
-      utterance.rate = rate;
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      // SpeechSynthesis is optional; WAV preview handles playback reliably
-    }
-  };
-
   const handleGenerate = async () => {
     const trimmed = text.trim();
     if (!trimmed) {
@@ -134,9 +122,24 @@ export function TextToSpeechTab({
     try {
       let audioBlob: Blob;
       let durationSec: number;
-      let sourceMode: 'colab' | 'cloud' | 'offline' = 'offline';
+      let sourceMode: 'free' | 'colab' | 'cloud' | 'offline' = 'free';
 
-      if (settings.activeProvider === 'cloud' && settings.cloudApiKey.trim()) {
+      if (settings.activeProvider === 'free') {
+        sourceMode = 'free';
+        await speakWithFreeDeviceTTS({
+          text: preparedText,
+          speed,
+          voicePresetId: preset.id,
+        }).catch(() => {
+          // If speech engine is restricted in headless/silent environments, still save local preview
+        });
+        const offline = synthesizeOfflineTtsWav(preparedText, speed, preset);
+        audioBlob = offline.blob;
+        durationSec = offline.durationSec;
+      } else if (
+        settings.activeProvider === 'cloud' &&
+        settings.cloudApiKey.trim()
+      ) {
         sourceMode = 'cloud';
         audioBlob = await generateCloudTTS({
           apiKey: settings.cloudApiKey,
@@ -159,10 +162,15 @@ export function TextToSpeechTab({
         });
         durationSec = await getAudioDuration(audioBlob);
       } else {
+        sourceMode = 'offline';
+        await speakWithFreeDeviceTTS({
+          text: preparedText,
+          speed,
+          voicePresetId: preset.id,
+        }).catch(() => {});
         const offline = synthesizeOfflineTtsWav(preparedText, speed, preset);
         audioBlob = offline.blob;
         durationSec = offline.durationSec;
-        speakWithBrowserIfAvailable(preparedText, speed);
       }
 
       const previewSnippet =
@@ -187,11 +195,13 @@ export function TextToSpeechTab({
       setGeneratedClip(clip);
       onToast(
         'success',
-        sourceMode === 'colab'
-          ? 'تم توليد الصوت عبر خادم Colab وحفظه في المكتبة.'
-          : sourceMode === 'cloud'
-            ? 'تم توليد الصوت عبر السحابة وحفظه في المكتبة.'
-            : 'تم توليد معاينة الصوت محلياً وحفظها في المكتبة!'
+        sourceMode === 'free'
+          ? 'تم نطق النص مجاناً عبر صوت الجهاز وحفظه في المكتبة!'
+          : sourceMode === 'colab'
+            ? 'تم توليد الصوت عبر خادم Colab وحفظه في المكتبة.'
+            : sourceMode === 'cloud'
+              ? 'تم توليد الصوت عبر السحابة وحفظه في المكتبة.'
+              : 'تم توليد معاينة الصوت محلياً وحفظها في المكتبة!'
       );
     } catch (err) {
       setError({

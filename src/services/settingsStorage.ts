@@ -7,7 +7,7 @@ const PREFERENCES_KEY = 'sawt_dz_settings_v2';
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   colabBaseUrl: '',
   cloudApiKey: '',
-  activeProvider: 'colab',
+  activeProvider: 'free',
   defaultVoice: VOICE_PRESETS[0].id,
   darjaPreprocessEnabled: true,
   theme: 'dark',
@@ -28,7 +28,9 @@ function sanitizeSettings(raw: Partial<AppSettings> & { serverUrl?: string; apiK
           ? raw.apiKey
           : DEFAULT_APP_SETTINGS.cloudApiKey,
     activeProvider:
-      raw.activeProvider === 'cloud' || raw.activeProvider === 'colab'
+      raw.activeProvider === 'free' ||
+      raw.activeProvider === 'cloud' ||
+      raw.activeProvider === 'colab'
         ? raw.activeProvider
         : DEFAULT_APP_SETTINGS.activeProvider,
     defaultVoice:
