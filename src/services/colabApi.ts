@@ -15,6 +15,8 @@ export interface ColabTTSParams {
   text: string;
   voice: string;
   speed: number;
+  rate?: number;
+  temperature?: number;
 }
 
 export interface ColabSTSParams {
@@ -143,11 +145,15 @@ export async function generateColabTTS({
   text,
   voice,
   speed,
+  rate,
+  temperature,
 }: ColabTTSParams): Promise<Blob> {
   const normalized = normalizeColabBaseUrl(baseUrl);
   if (!normalized || !isValidHttpUrl(normalized)) {
     throw new Error('يرجى ضبط رابط خادم Colab صالح في الإعدادات أولاً.');
   }
+
+  const effectiveRate = rate ?? speed;
 
   try {
     const res = await fetchWithTimeout(
@@ -162,7 +168,9 @@ export async function generateColabTTS({
           model: 'voicestudio-tts',
           input: text,
           voice,
-          speed,
+          speed: effectiveRate,
+          rate: effectiveRate,
+          ...(typeof temperature === 'number' ? { temperature } : {}),
           response_format: 'wav',
         }),
       },

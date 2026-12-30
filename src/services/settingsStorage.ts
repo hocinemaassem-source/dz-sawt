@@ -1,6 +1,10 @@
 import { Preferences } from '@capacitor/preferences';
-import { VOICE_PRESETS } from '../constants/presets';
-import type { AppSettings } from '../types';
+import {
+  DEFAULT_PRO_VOICE_CONTROLS,
+  EMOTION_STYLES,
+  VOICE_PRESETS,
+} from '../constants/presets';
+import type { AppSettings, EmotionStyleId, ProVoiceControls } from '../types';
 
 const PREFERENCES_KEY = 'sawt_dz_settings_v2';
 
@@ -10,8 +14,44 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   activeProvider: 'free',
   defaultVoice: VOICE_PRESETS[0].id,
   darjaPreprocessEnabled: true,
+  proVoiceControls: { ...DEFAULT_PRO_VOICE_CONTROLS },
   theme: 'dark',
 };
+
+const VALID_EMOTIONS = new Set<EmotionStyleId>(EMOTION_STYLES.map((e) => e.id));
+
+function sanitizeProVoiceControls(
+  raw?: Partial<ProVoiceControls>
+): ProVoiceControls {
+  const rate =
+    typeof raw?.rate === 'number' && Number.isFinite(raw.rate)
+      ? Math.min(1.4, Math.max(0.7, Math.round(raw.rate * 20) / 20))
+      : DEFAULT_PRO_VOICE_CONTROLS.rate;
+
+  const pitchPercent =
+    typeof raw?.pitchPercent === 'number' && Number.isFinite(raw.pitchPercent)
+      ? Math.min(20, Math.max(-20, Math.round(raw.pitchPercent)))
+      : DEFAULT_PRO_VOICE_CONTROLS.pitchPercent;
+
+  const emotionStyle: EmotionStyleId =
+    raw?.emotionStyle && VALID_EMOTIONS.has(raw.emotionStyle)
+      ? raw.emotionStyle
+      : DEFAULT_PRO_VOICE_CONTROLS.emotionStyle;
+
+  return {
+    rate,
+    pitchPercent,
+    emotionStyle,
+    naturalPauses:
+      typeof raw?.naturalPauses === 'boolean'
+        ? raw.naturalPauses
+        : DEFAULT_PRO_VOICE_CONTROLS.naturalPauses,
+    studioWarmth:
+      typeof raw?.studioWarmth === 'boolean'
+        ? raw.studioWarmth
+        : DEFAULT_PRO_VOICE_CONTROLS.studioWarmth,
+  };
+}
 
 function sanitizeSettings(raw: Partial<AppSettings> & { serverUrl?: string; apiKey?: string }): AppSettings {
   return {
@@ -41,6 +81,7 @@ function sanitizeSettings(raw: Partial<AppSettings> & { serverUrl?: string; apiK
       typeof raw.darjaPreprocessEnabled === 'boolean'
         ? raw.darjaPreprocessEnabled
         : DEFAULT_APP_SETTINGS.darjaPreprocessEnabled,
+    proVoiceControls: sanitizeProVoiceControls(raw.proVoiceControls),
     theme:
       raw.theme === 'light' || raw.theme === 'dark'
         ? raw.theme

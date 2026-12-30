@@ -42,12 +42,34 @@ export interface AudioClip {
 
 export type AudioProvider = 'free' | 'colab' | 'cloud';
 
+export type EmotionStyleId =
+  | 'natural'
+  | 'promo-energetic'
+  | 'storyteller'
+  | 'news-serious'
+  | 'casual-warm';
+
+export interface ProVoiceControls {
+  rate: number; // 0.7 to 1.4
+  pitchPercent: number; // -20 to +20
+  emotionStyle: EmotionStyleId;
+  naturalPauses: boolean;
+  studioWarmth: boolean;
+}
+
+export interface ProVoicePreset {
+  id: string;
+  labelAr: string;
+  controls: ProVoiceControls;
+}
+
 export interface AppSettings {
   colabBaseUrl: string;
   cloudApiKey: string;
   activeProvider: AudioProvider;
   defaultVoice: string;
   darjaPreprocessEnabled: boolean;
+  proVoiceControls: ProVoiceControls;
   theme: ThemeMode;
 }
 

@@ -102,3 +102,96 @@ export const ACCEPTED_AUDIO_MIME_TYPES = [
   'audio/ogg',
 ];
 export const MAX_AUDIO_FILE_BYTES = 25 * 1024 * 1024; // 25 MB
+
+export const DEFAULT_PRO_VOICE_CONTROLS: import('../types').ProVoiceControls = {
+  rate: 1.0,
+  pitchPercent: 0,
+  emotionStyle: 'natural',
+  naturalPauses: true,
+  studioWarmth: true,
+};
+
+export const EMOTION_STYLES: {
+  id: import('../types').EmotionStyleId;
+  labelAr: string;
+  geminiDirective: string;
+  colabTemperature: number;
+}[] = [
+  {
+    id: 'natural',
+    labelAr: 'طبيعي',
+    geminiDirective: 'natural, clear conversational tone',
+    colabTemperature: 0.72,
+  },
+  {
+    id: 'promo-energetic',
+    labelAr: 'إعلاني حماسي',
+    geminiDirective: 'energetic, enthusiastic commercial announcer tone',
+    colabTemperature: 0.85,
+  },
+  {
+    id: 'storyteller',
+    labelAr: 'راوي قصصي',
+    geminiDirective: 'warm, expressive, engaging storyteller cadence',
+    colabTemperature: 0.78,
+  },
+  {
+    id: 'news-serious',
+    labelAr: 'جدي إخباري',
+    geminiDirective: 'calm, authoritative, serious news anchor delivery',
+    colabTemperature: 0.62,
+  },
+  {
+    id: 'casual-warm',
+    labelAr: 'عفوي دافئ',
+    geminiDirective: 'friendly, relaxed, warm everyday Algerian Darja delivery',
+    colabTemperature: 0.82,
+  },
+];
+
+export const PRO_VOICE_PRESETS: import('../types').ProVoicePreset[] = [
+  {
+    id: 'preset-promo',
+    labelAr: 'إعلان حماسي',
+    controls: {
+      rate: 1.15,
+      pitchPercent: 6,
+      emotionStyle: 'promo-energetic',
+      naturalPauses: true,
+      studioWarmth: true,
+    },
+  },
+  {
+    id: 'preset-story',
+    labelAr: 'راوي قصصي',
+    controls: {
+      rate: 0.9,
+      pitchPercent: -8,
+      emotionStyle: 'storyteller',
+      naturalPauses: true,
+      studioWarmth: true,
+    },
+  },
+  {
+    id: 'preset-calm',
+    labelAr: 'شرح هادئ',
+    controls: {
+      rate: 0.95,
+      pitchPercent: 0,
+      emotionStyle: 'news-serious',
+      naturalPauses: true,
+      studioWarmth: true,
+    },
+  },
+  {
+    id: 'preset-dz-casual',
+    labelAr: 'عفوي جزائري',
+    controls: {
+      rate: 1.05,
+      pitchPercent: 2,
+      emotionStyle: 'casual-warm',
+      naturalPauses: true,
+      studioWarmth: false,
+    },
+  },
+];

@@ -4,6 +4,7 @@ import { TextToSpeech } from '@capacitor-community/text-to-speech';
 export interface FreeDeviceTTSParams {
   text: string;
   speed: number;
+  pitchPercent?: number;
   voicePresetId?: string;
   onEnd?: () => void;
 }
@@ -13,7 +14,13 @@ export interface FreeDeviceTTSResult {
   lang: string;
 }
 
-function getPitchForPreset(voicePresetId?: string): number {
+export function computeFreeTtsPitch(
+  pitchPercent?: number,
+  voicePresetId?: string
+): number {
+  if (typeof pitchPercent === 'number' && Number.isFinite(pitchPercent)) {
+    return Math.min(2.0, Math.max(0.5, Number((1 + pitchPercent / 100).toFixed(2))));
+  }
   switch (voicePresetId) {
     case 'dz-narrator-deep':
       return 0.88;
@@ -77,6 +84,7 @@ function speakViaWebSpeech(
 export async function speakWithFreeDeviceTTS({
   text,
   speed,
+  pitchPercent,
   voicePresetId,
   onEnd,
 }: FreeDeviceTTSParams): Promise<FreeDeviceTTSResult> {
@@ -85,7 +93,7 @@ export async function speakWithFreeDeviceTTS({
     throw new Error('يرجى كتابة نص قبل التشغيل.');
   }
 
-  const pitch = getPitchForPreset(voicePresetId);
+  const pitch = computeFreeTtsPitch(pitchPercent, voicePresetId);
   const clampedRate = Math.min(2.0, Math.max(0.5, speed));
 
   if (Capacitor.isNativePlatform()) {

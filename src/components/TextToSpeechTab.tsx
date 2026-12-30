@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Eraser,
-  Gauge,
   Loader2,
   Sparkles,
   Square,
@@ -9,20 +8,27 @@ import {
 } from 'lucide-react';
 import {
   DARJA_DIACRITIC_HELPERS,
+  EMOTION_STYLES,
   TONE_CHIPS,
   VOICE_PRESETS,
 } from '../constants/presets';
 import { formatFileSize, getAudioDuration } from '../lib/audio';
-import { generateCloudTTS, preprocessDarjaText } from '../services/cloudApi';
+import { applyStudioWarmthToBlob } from '../lib/studioWarmth';
+import {
+  applyNaturalPauses,
+  generateCloudTTS,
+  preprocessDarjaText,
+} from '../services/cloudApi';
 import { generateColabTTS } from '../services/colabApi';
 import { saveAudioToDevice } from '../services/fileSaver';
 import {
   speakWithFreeDeviceTTS,
   stopFreeDeviceTTS,
 } from '../services/freeTts';
-import type { AppSettings, AudioClip } from '../types';
+import type { AppSettings, AudioClip, ProVoiceControls } from '../types';
 import { AudioPlayerCard } from './AudioPlayerCard';
 import { ErrorBanner } from './ErrorBanner';
+import { ProVoiceControlsPanel } from './ProVoiceControlsPanel';
 import { VoicePresetSelector } from './VoicePresetSelector';
 
 interface TextToSpeechTabProps {
@@ -45,7 +51,6 @@ export function TextToSpeechTab({
   const [selectedPresetId, setSelectedPresetId] = useState(
     settings.defaultVoice || VOICE_PRESETS[0].id
   );
-  const [speed, setSpeed] = useState(1.0);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSpeakingFree, setIsSpeakingFree] = useState(false);
   const [generatedClip, setGeneratedClip] = useState<AudioClip | null>(null);
@@ -54,6 +59,7 @@ export function TextToSpeechTab({
   );
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const proControls = settings.proVoiceControls;
 
   useEffect(() => {
     if (settings.defaultVoice) {
@@ -70,11 +76,19 @@ export function TextToSpeechTab({
   const activeTone =
     TONE_CHIPS.find((t) => t.id === selectedToneId) ?? TONE_CHIPS[0];
 
+  const handleProControlsChange = (nextControls: ProVoiceControls) => {
+    void onSaveSettings({
+      ...settings,
+      proVoiceControls: nextControls,
+    }).catch(() => {});
+  };
+
   const handleSelectTone = (toneId: string) => {
     setSelectedToneId(toneId);
     const tone = TONE_CHIPS.find((t) => t.id === toneId);
     if (tone) {
-      setSpeed(tone.defaultSpeed);
+      const clampedRate = Math.min(1.4, Math.max(0.7, tone.defaultSpeed));
+      handleProControlsChange({ ...proControls, rate: clampedRate });
     }
   };
 
@@ -129,10 +143,16 @@ export function TextToSpeechTab({
 
     const preset =
       VOICE_PRESETS.find((p) => p.id === selectedPresetId) ?? VOICE_PRESETS[0];
+    const emotionMeta =
+      EMOTION_STYLES.find((e) => e.id === proControls.emotionStyle) ??
+      EMOTION_STYLES[0];
 
-    const preparedText = settings.darjaPreprocessEnabled
+    const cleanedText = settings.darjaPreprocessEnabled
       ? preprocessDarjaText(trimmed)
       : trimmed;
+    const textWithPauses = proControls.naturalPauses
+      ? applyNaturalPauses(cleanedText)
+      : cleanedText;
 
     setError(null);
     setIsGenerating(true);
@@ -141,8 +161,9 @@ export function TextToSpeechTab({
       if (settings.activeProvider === 'free') {
         setIsSpeakingFree(true);
         const result = await speakWithFreeDeviceTTS({
-          text: preparedText,
-          speed,
+          text: textWithPauses,
+          speed: proControls.rate,
+          pitchPercent: proControls.pitchPercent,
           voicePresetId: preset.id,
           onEnd: () => setIsSpeakingFree(false),
         });
@@ -153,27 +174,34 @@ export function TextToSpeechTab({
         return;
       }
 
-      let audioBlob: Blob;
+      let rawBlob: Blob;
       let sourceMode: 'colab' | 'cloud';
 
       if (settings.activeProvider === 'cloud') {
         sourceMode = 'cloud';
-        audioBlob = await generateCloudTTS({
+        rawBlob = await generateCloudTTS({
           apiKey: settings.cloudApiKey,
           text: trimmed,
           voice: preset.id,
-          speed,
+          speed: proControls.rate,
           preprocessDarja: settings.darjaPreprocessEnabled,
+          proControls,
         });
       } else {
         sourceMode = 'colab';
-        audioBlob = await generateColabTTS({
+        rawBlob = await generateColabTTS({
           baseUrl: settings.colabBaseUrl,
-          text: preparedText,
+          text: textWithPauses,
           voice: preset.id,
-          speed,
+          speed: proControls.rate,
+          rate: proControls.rate,
+          temperature: emotionMeta.colabTemperature,
         });
       }
+
+      const audioBlob = proControls.studioWarmth
+        ? await applyStudioWarmthToBlob(rawBlob)
+        : rawBlob;
 
       const durationSec = await getAudioDuration(audioBlob);
       const previewSnippet =
@@ -185,8 +213,8 @@ export function TextToSpeechTab({
         mode: 'tts',
         voicePresetId: preset.id,
         voicePresetName: preset.nameAr,
-        toneLabel: activeTone.labelAr,
-        textPreview: preparedText,
+        toneLabel: emotionMeta.labelAr,
+        textPreview: cleanedText,
         durationSec,
         mimeType: audioBlob.type || 'audio/wav',
         sizeBytes: audioBlob.size,
@@ -325,53 +353,19 @@ export function TextToSpeechTab({
         </div>
       </div>
 
-      {/* Voice Selector & Speed Slider Card */}
+      {/* Collapsible Pro Voice Controls Panel right below text input */}
+      <ProVoiceControlsPanel
+        value={proControls}
+        onChange={handleProControlsChange}
+      />
+
+      {/* Voice Selector & Generate Card */}
       <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-800/60">
         <VoicePresetSelector
           selectedId={selectedPresetId}
           onSelect={setSelectedPresetId}
           label="اختر الصوت"
         />
-
-        {/* Speed Slider */}
-        <div className="rounded-2xl border border-slate-200/80 bg-slate-50 p-3.5 dark:border-slate-700/80 dark:bg-[#0F172A]/60">
-          <div className="flex items-center justify-between">
-            <label
-              htmlFor="tts-speed-slider"
-              className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800 dark:text-slate-100"
-            >
-              <Gauge className="h-4 w-4 text-amber-500" aria-hidden="true" />
-              <span>سرعة النطق</span>
-            </label>
-            <span
-              className="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-extrabold tabular-nums text-emerald-700 dark:text-emerald-300"
-              dir="ltr"
-            >
-              {speed.toFixed(2)}x
-            </span>
-          </div>
-
-          <input
-            id="tts-speed-slider"
-            type="range"
-            min={0.75}
-            max={1.5}
-            step={0.05}
-            value={speed}
-            onChange={(e) => setSpeed(Number(e.target.value))}
-            dir="ltr"
-            className="sawt-slider mt-1 w-full"
-          />
-
-          <div
-            className="-mt-2 flex justify-between text-[11px] font-semibold text-slate-400"
-            dir="ltr"
-          >
-            <span>0.75x بطيء</span>
-            <span>1.00x عادي</span>
-            <span>1.50x سريع</span>
-          </div>
-        </div>
 
         {/* Darja Text Pre-Processor Toggle */}
         <button

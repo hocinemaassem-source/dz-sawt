@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  applyNaturalPauses,
+  buildGeminiStylePrompt,
   detectCloudVendor,
   generateCloudTTS,
   preprocessDarjaText,
@@ -12,6 +14,7 @@ import {
   testColabConnection,
 } from '../colabApi';
 import { buildClipFilename } from '../fileSaver';
+import { computeFreeTtsPitch } from '../freeTts';
 
 describe('Darja text pre-processor & Cloud TTS helpers', () => {
   afterEach(() => {
@@ -229,5 +232,60 @@ describe('fileSaver helpers', () => {
         mimeType: 'audio/webm;codecs=opus',
       })
     ).toBe('sawt-dz-sts-987654.webm');
+  });
+});
+
+describe('Pro Voice Controls wiring', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('inserts natural micro-pauses around Arabic commas', () => {
+    const out = applyNaturalPauses('سلام خاوتي، اليوم عندنا عرض هايل.');
+    expect(out).toContain('، ... ');
+  });
+
+  it('injects style, rate, pitch, Darija phrasing, and pauses into Gemini prompt', () => {
+    const prompt = buildGeminiStylePrompt('مرحبا بيكم، خاوتي', {
+      rate: 1.15,
+      pitchPercent: 6,
+      emotionStyle: 'promo-energetic',
+      naturalPauses: true,
+      studioWarmth: true,
+    });
+    expect(prompt).toContain('Algerian Darija');
+    expect(prompt).toContain('1.15x');
+    expect(prompt).toContain('+6%');
+    expect(prompt).toContain('commercial announcer');
+    expect(prompt).toContain('، ... ');
+  });
+
+  it('passes rate and temperature to Colab TTS JSON body', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 200,
+        headers: { 'Content-Type': 'audio/wav' },
+      })
+    );
+
+    await generateColabTTS({
+      baseUrl: 'https://demo.trycloudflare.com',
+      text: 'سلام',
+      voice: 'dz-narrator-deep',
+      speed: 0.9,
+      rate: 0.9,
+      temperature: 0.78,
+    });
+
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(body.speed).toBe(0.9);
+    expect(body.rate).toBe(0.9);
+    expect(body.temperature).toBe(0.78);
+  });
+
+  it('maps pitchPercent (-20% to +20%) to Free Device TTS pitch multiplier', () => {
+    expect(computeFreeTtsPitch(-20)).toBe(0.8);
+    expect(computeFreeTtsPitch(0)).toBe(1);
+    expect(computeFreeTtsPitch(20)).toBe(1.2);
   });
 });

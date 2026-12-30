@@ -1,4 +1,6 @@
+import { EMOTION_STYLES } from '../constants/presets';
 import { encodeWavFromPcm } from '../lib/audio';
+import type { ProVoiceControls } from '../types';
 
 const CLOUD_TIMEOUT_MS = 30_000;
 const CONNECTION_TIMEOUT_MS = 10_000;
@@ -11,6 +13,7 @@ export interface CloudTTSParams {
   voice: string;
   speed: number;
   preprocessDarja?: boolean;
+  proControls?: ProVoiceControls;
 }
 
 export interface CloudConnectionResult {
@@ -75,6 +78,46 @@ export function preprocessDarjaText(rawText: string): string {
   }
 
   return cleaned;
+}
+
+/**
+ * Inserts subtle natural breath micro-pauses at punctuation and commas so TTS delivery
+ * sounds human and unhurried.
+ */
+export function applyNaturalPauses(text: string): string {
+  return text
+    .replace(/\s*([،؛])\s*/g, '$1 ... ')
+    .replace(/\s*([.!؟])\s+(?=[^\s])/g, '$1  ')
+    .replace(/(\.\.\.\s*){2,}/g, '... ')
+    .trim();
+}
+
+/**
+ * Builds a concise Gemini 2.5 Flash TTS style prompt injecting Emotion/Style,
+ * Rate, Pitch, Algerian Darija phrasing guidance, and Natural Pauses.
+ */
+export function buildGeminiStylePrompt(
+  text: string,
+  controls?: ProVoiceControls
+): string {
+  if (!controls) return text;
+
+  const emotion =
+    EMOTION_STYLES.find((e) => e.id === controls.emotionStyle) ??
+    EMOTION_STYLES[0];
+  const pitchDesc =
+    controls.pitchPercent === 0
+      ? 'neutral pitch (0%)'
+      : controls.pitchPercent > 0
+        ? `slightly higher pitch (+${controls.pitchPercent}%)`
+        : `deeper pitch (${controls.pitchPercent}%)`;
+  const pauseNote = controls.naturalPauses
+    ? 'Include subtle natural breath pauses at commas and sentence breaks.'
+    : 'Keep pacing continuous with minimal pauses.';
+
+  const speechText = controls.naturalPauses ? applyNaturalPauses(text) : text;
+
+  return `Speak the following Arabic/Algerian Darija text naturally with authentic Algerian phrasing, using a ${emotion.geminiDirective}, speaking rate ${controls.rate.toFixed(2)}x, and ${pitchDesc}. ${pauseNote}\n\n${speechText}`;
 }
 
 export function detectCloudVendor(apiKey: string): CloudVendor {
@@ -240,22 +283,25 @@ export async function generateCloudTTS({
   voice,
   speed,
   preprocessDarja = true,
+  proControls,
 }: CloudTTSParams): Promise<Blob> {
   const trimmedKey = apiKey.trim();
   if (!trimmedKey) {
     throw new Error('يرجى إدخال مفتاح Cloud API في الإعدادات لاستخدام الوضع السحابي.');
   }
 
-  const processedText = preprocessDarja ? preprocessDarjaText(text) : text.trim();
-  if (!processedText) {
+  const baseText = preprocessDarja ? preprocessDarjaText(text) : text.trim();
+  if (!baseText) {
     throw new Error('النص فارغ بعد المعالجة. يرجى كتابة نص صالح.');
   }
 
+  const effectiveSpeed = proControls?.rate ?? speed;
   const vendor = detectCloudVendor(trimmedKey);
 
   try {
     if (vendor === 'gemini') {
       const voiceName = mapPresetToGeminiVoice(voice);
+      const geminiText = buildGeminiStylePrompt(baseText, proControls);
       const res = await fetchWithTimeout(
         'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent',
         {
@@ -265,7 +311,7 @@ export async function generateCloudTTS({
             'x-goog-api-key': trimmedKey,
           },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: processedText }] }],
+            contents: [{ parts: [{ text: geminiText }] }],
             generationConfig: {
               responseModalities: ['AUDIO'],
               speechConfig: {
@@ -322,6 +368,9 @@ export async function generateCloudTTS({
 
     // OpenAI-compatible TTS endpoint
     const openAIVoice = mapPresetToOpenAIVoice(voice);
+    const openAIText = proControls?.naturalPauses
+      ? applyNaturalPauses(baseText)
+      : baseText;
     const res = await fetchWithTimeout(
       'https://api.openai.com/v1/audio/speech',
       {
@@ -332,9 +381,9 @@ export async function generateCloudTTS({
         },
         body: JSON.stringify({
           model: 'gpt-4o-mini-tts',
-          input: processedText,
+          input: openAIText,
           voice: openAIVoice,
-          speed: Math.min(4, Math.max(0.25, speed)),
+          speed: Math.min(4, Math.max(0.25, effectiveSpeed)),
           response_format: 'wav',
         }),
       },
