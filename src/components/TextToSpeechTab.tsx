@@ -14,6 +14,7 @@ import {
 import {
   formatFileSize,
   getAudioDuration,
+  getExtensionForMime,
   synthesizeOfflineTtsWav,
   triggerBlobDownload,
 } from '../lib/audio';
@@ -368,7 +369,7 @@ export function TextToSpeechTab({
             onDownload={() =>
               triggerBlobDownload(
                 generatedClip.blob,
-                `sawt-dz-tts-${generatedClip.id.slice(0, 6)}.wav`
+                `sawt-dz-tts-${generatedClip.id.slice(0, 6)}.${getExtensionForMime(generatedClip.mimeType)}`
               )
             }
           />

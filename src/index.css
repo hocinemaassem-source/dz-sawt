@@ -23,20 +23,19 @@
 }
 
 /* Safe-area inset utilities for Android / iOS notched displays & Capacitor WebView */
-.pt-safe {
-  padding-top: max(env(safe-area-inset-top, 0px), 0.75rem);
-}
+@layer utilities {
+  .pt-safe {
+    padding-top: max(env(safe-area-inset-top, 0px), 0.75rem);
+  }
 
-.pb-safe {
-  padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.5rem);
-}
+  .pb-safe {
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.5rem);
+  }
 
-.ps-safe {
-  padding-inline-start: env(safe-area-inset-left, 0px);
-}
-
-.pe-safe {
-  padding-inline-end: env(safe-area-inset-right, 0px);
+  .px-safe {
+    padding-left: max(env(safe-area-inset-left, 0px), 1rem);
+    padding-right: max(env(safe-area-inset-right, 0px), 1rem);
+  }
 }
 
 /* Touch-friendly range slider styling (44px vertical hit area) */
@@ -80,6 +79,10 @@ input[type="range"].sawt-slider::-moz-range-track {
   background: rgb(148 163 184 / 0.35);
 }
 
+.dark input[type="range"].sawt-slider::-moz-range-track {
+  background: rgb(51 65 85 / 0.9);
+}
+
 input[type="range"].sawt-slider::-moz-range-thumb {
   width: 24px;
   height: 24px;
@@ -87,4 +90,8 @@ input[type="range"].sawt-slider::-moz-range-thumb {
   background: #10B981;
   border: 3px solid #ffffff;
   box-shadow: 0 2px 8px rgb(16 185 129 / 0.45);
+}
+
+.dark input[type="range"].sawt-slider::-moz-range-thumb {
+  border-color: #0F172A;
 }

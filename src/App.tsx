@@ -131,7 +131,7 @@ export function App() {
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 
-      <main className="mx-auto w-full max-w-[430px] px-4 pb-28 pt-4 ps-safe pe-safe">
+      <main className="mx-auto w-full max-w-[430px] pb-28 pt-4 px-safe">
         {activeTab === 'sts' && (
           <SpeechToSpeechTab
             settings={settings}

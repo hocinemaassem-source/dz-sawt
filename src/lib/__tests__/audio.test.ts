@@ -40,6 +40,13 @@ describe('audio utilities', () => {
     });
     expect(badExt.valid).toBe(false);
 
+    const unknownEmptyMime = validateAudioFile({
+      name: 'payload.bin',
+      type: '',
+      size: 512,
+    });
+    expect(unknownEmptyMime.valid).toBe(false);
+
     const empty = validateAudioFile({
       name: 'empty.mp3',
       type: 'audio/mpeg',

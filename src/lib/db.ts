@@ -56,8 +56,10 @@ export async function listClips(): Promise<AudioClip[]> {
       );
       resolve(clips);
     };
-    request.onerror = () =>
+    request.onerror = () => {
+      db.close();
       reject(request.error ?? new Error('تعذر قراءة المقاطع المحفوظة'));
+    };
     tx.oncomplete = () => db.close();
   });
 }
@@ -109,8 +111,10 @@ export async function getSettings(): Promise<AppSettings> {
       const record = request.result as SettingsRecord | undefined;
       resolve(record ? { ...DEFAULT_SETTINGS, ...record.value } : { ...DEFAULT_SETTINGS });
     };
-    request.onerror = () =>
+    request.onerror = () => {
+      db.close();
       reject(request.error ?? new Error('تعذر قراءة الإعدادات المحفوظة'));
+    };
     tx.oncomplete = () => db.close();
   });
 }

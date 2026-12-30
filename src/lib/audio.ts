@@ -30,9 +30,9 @@ export function validateAudioFile(
     lowerName.endsWith(ext)
   );
   const hasValidMime =
-    file.type === '' ||
-    ACCEPTED_AUDIO_MIME_TYPES.includes(file.type.toLowerCase()) ||
-    file.type.toLowerCase().startsWith('audio/');
+    file.type.length > 0 &&
+    (ACCEPTED_AUDIO_MIME_TYPES.includes(file.type.toLowerCase()) ||
+      file.type.toLowerCase().startsWith('audio/'));
 
   if (!hasValidExt && !hasValidMime) {
     return {
@@ -262,6 +262,15 @@ export function synthesizeOfflineTtsWav(
     blob: encodeWavFromPcm([pcm], sampleRate),
     durationSec: baseDuration,
   };
+}
+
+export function getExtensionForMime(mimeType: string): string {
+  const lower = mimeType.toLowerCase();
+  if (lower.includes('webm')) return 'webm';
+  if (lower.includes('mp4') || lower.includes('m4a')) return 'm4a';
+  if (lower.includes('mpeg') || lower.includes('mp3')) return 'mp3';
+  if (lower.includes('ogg')) return 'ogg';
+  return 'wav';
 }
 
 export function triggerBlobDownload(blob: Blob, filename: string): void {

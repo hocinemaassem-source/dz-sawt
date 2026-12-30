@@ -13,6 +13,7 @@ import {
   formatDuration,
   formatFileSize,
   getAudioDuration,
+  getExtensionForMime,
   getSupportedRecorderMimeType,
   processLocalVoicePreset,
   triggerBlobDownload,
@@ -137,6 +138,17 @@ export function SpeechToSpeechTab({
     renderFrame();
   }, []);
 
+  useEffect(() => {
+    if (!isRecording) return;
+    drawWaveform();
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [isRecording, drawWaveform]);
+
   const startRecording = useCallback(async () => {
     setError(null);
     setConvertedClip(null);
@@ -237,8 +249,6 @@ export function SpeechToSpeechTab({
       timerRef.current = window.setInterval(() => {
         setElapsedSec((Date.now() - recordingStartRef.current) / 1000);
       }, 100);
-
-      requestAnimationFrame(() => drawWaveform());
     } catch (err) {
       cleanupRecordingResources();
       setIsRecording(false);
@@ -540,7 +550,7 @@ export function SpeechToSpeechTab({
             onDownload={() =>
               triggerBlobDownload(
                 convertedClip.blob,
-                `sawt-dz-sts-${convertedClip.id.slice(0, 6)}.wav`
+                `sawt-dz-sts-${convertedClip.id.slice(0, 6)}.${getExtensionForMime(convertedClip.mimeType)}`
               )
             }
           />

@@ -12,7 +12,7 @@ import {
   Server,
   Type,
 } from 'lucide-react';
-import { formatFileSize, triggerBlobDownload } from '../lib/audio';
+import { formatFileSize, getExtensionForMime, triggerBlobDownload } from '../lib/audio';
 import { normalizeServerUrl, testServerConnection } from '../lib/api';
 import type { AppSettings, AudioClip, TabId } from '../types';
 import { AudioPlayerCard } from './AudioPlayerCard';
@@ -46,7 +46,10 @@ export function LibrarySettingsTab({
   const [showKey, setShowKey] = useState(false);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [isTestingConnection, setIsTestingConnection] = useState(false);
-  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [settingsError, setSettingsError] = useState<{
+    message: string;
+    retryAction?: () => void;
+  } | null>(null);
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
 
   useEffect(() => {
@@ -54,10 +57,9 @@ export function LibrarySettingsTab({
     setApiKey(settings.apiKey);
   }, [settings.serverUrl, settings.apiKey]);
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const performSaveSettings = async () => {
     setIsSavingSettings(true);
-    setConnectionError(null);
+    setSettingsError(null);
     try {
       await onSaveSettings({
         ...settings,
@@ -66,17 +68,25 @@ export function LibrarySettingsTab({
       });
       onToast('success', 'تم حفظ إعدادات الاتصال محلياً بنجاح.');
     } catch (err) {
-      setConnectionError(
-        err instanceof Error ? err.message : 'تعذر حفظ الإعدادات.'
-      );
+      setSettingsError({
+        message: err instanceof Error ? err.message : 'تعذر حفظ الإعدادات.',
+        retryAction: () => {
+          void performSaveSettings();
+        },
+      });
     } finally {
       setIsSavingSettings(false);
     }
   };
 
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    void performSaveSettings();
+  };
+
   const handleTestConnection = async () => {
     setIsTestingConnection(true);
-    setConnectionError(null);
+    setSettingsError(null);
     setLastLatencyMs(null);
 
     const result = await testServerConnection(serverUrl, apiKey);
@@ -89,18 +99,17 @@ export function LibrarySettingsTab({
         `تم الاتصال بالخادم بنجاح (زمن الاستجابة: ${result.latencyMs} مللي ثانية).`
       );
     } else {
-      setConnectionError(result.error);
+      setSettingsError({
+        message: result.error,
+        retryAction: () => {
+          void handleTestConnection();
+        },
+      });
     }
   };
 
   const handleDownloadClip = (clip: AudioClip) => {
-    const ext = clip.mimeType.includes('webm')
-      ? 'webm'
-      : clip.mimeType.includes('mp4')
-        ? 'm4a'
-        : clip.mimeType.includes('mpeg')
-          ? 'mp3'
-          : 'wav';
+    const ext = getExtensionForMime(clip.mimeType);
     triggerBlobDownload(clip.blob, `sawt-dz-${clip.mode}-${clip.id.slice(0, 6)}.${ext}`);
     onToast('success', 'بدأ تحميل الملف الصوتي.');
   };
@@ -238,11 +247,11 @@ export function LibrarySettingsTab({
           )}
         </div>
 
-        {connectionError && (
+        {settingsError && (
           <ErrorBanner
-            message={connectionError}
-            onRetry={() => void handleTestConnection()}
-            onDismiss={() => setConnectionError(null)}
+            message={settingsError.message}
+            onRetry={settingsError.retryAction}
+            onDismiss={() => setSettingsError(null)}
           />
         )}
 
@@ -273,22 +282,21 @@ export function LibrarySettingsTab({
             <KeyRound className="h-4 w-4 text-amber-500" aria-hidden="true" />
             <span>مفتاح API السحابي (اختياري)</span>
           </label>
-          <div className="relative flex items-center">
+          <div className="relative flex items-center" dir="ltr">
             <input
               id="cloud-api-key"
               type={showKey ? 'text' : 'password'}
-              dir="ltr"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
               placeholder="sk-..."
               autoComplete="off"
-              className="min-h-[46px] w-full rounded-2xl border border-slate-200 bg-slate-50 pe-3.5 ps-12 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 dark:border-slate-700 dark:bg-[#0F172A]/80 dark:text-slate-100"
+              className="min-h-[46px] w-full rounded-2xl border border-slate-200 bg-slate-50 pe-12 ps-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 dark:border-slate-700 dark:bg-[#0F172A]/80 dark:text-slate-100"
             />
             <button
               type="button"
               onClick={() => setShowKey((prev) => !prev)}
               aria-label={showKey ? 'إخفاء المفتاح' : 'إظهار المفتاح'}
-              className="absolute start-1 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-slate-500 transition hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+              className="absolute end-1 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-slate-500 transition hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
             >
               {showKey ? (
                 <EyeOff className="h-4 w-4" aria-hidden="true" />

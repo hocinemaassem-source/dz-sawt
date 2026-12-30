@@ -1,3 +1,5 @@
+import { getExtensionForMime } from './audio';
+
 export function normalizeServerUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
@@ -79,8 +81,9 @@ export async function requestRemoteSts(params: {
   voicePresetId: string;
 }): Promise<Blob> {
   const normalized = normalizeServerUrl(params.serverUrl);
+  const ext = getExtensionForMime(params.audioBlob.type || 'audio/webm');
   const formData = new FormData();
-  formData.append('audio', params.audioBlob, 'input.webm');
+  formData.append('audio', params.audioBlob, `input.${ext}`);
   formData.append('voice_preset', params.voicePresetId);
 
   const headers: Record<string, string> = {};
