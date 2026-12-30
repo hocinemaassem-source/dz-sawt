@@ -5,19 +5,17 @@ import { LibrarySettingsTab } from './components/LibrarySettingsTab';
 import { SpeechToSpeechTab } from './components/SpeechToSpeechTab';
 import { TextToSpeechTab } from './components/TextToSpeechTab';
 import { ToastContainer } from './components/ToastContainer';
+import { deleteClip, listClips, saveClip } from './lib/db';
 import {
-  DEFAULT_SETTINGS,
-  deleteClip,
-  getSettings,
-  listClips,
-  saveClip,
-  saveSettings,
-} from './lib/db';
+  DEFAULT_APP_SETTINGS,
+  loadAppSettings,
+  persistAppSettings,
+} from './services/settingsStorage';
 import type { AppSettings, AudioClip, TabId, ToastItem } from './types';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<TabId>('sts');
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [clips, setClips] = useState<AudioClip[]>([]);
   const [isLoadingClips, setIsLoadingClips] = useState(true);
   const [clipsError, setClipsError] = useState<string | null>(null);
@@ -74,12 +72,12 @@ export function App() {
 
   useEffect(() => {
     let active = true;
-    getSettings()
+    loadAppSettings()
       .then((loaded) => {
         if (active) setSettings(loaded);
       })
       .catch(() => {
-        // Keep DEFAULT_SETTINGS if IndexedDB is unavailable
+        // Keep DEFAULT_APP_SETTINGS if storage is unavailable
       });
     void loadLibrary();
     return () => {
@@ -89,7 +87,7 @@ export function App() {
 
   const handleSaveSettings = useCallback(async (next: AppSettings) => {
     setSettings(next);
-    await saveSettings(next);
+    await persistAppSettings(next);
   }, []);
 
   const handleToggleTheme = useCallback(() => {
@@ -97,7 +95,7 @@ export function App() {
       settings.theme === 'dark' ? 'light' : 'dark';
     const next: AppSettings = { ...settings, theme: nextTheme };
     setSettings(next);
-    void saveSettings(next).catch(() => {});
+    void persistAppSettings(next).catch(() => {});
   }, [settings]);
 
   const handleClipSaved = useCallback(async (clip: AudioClip) => {
@@ -121,12 +119,17 @@ export function App() {
     [addToast]
   );
 
+  const hasRemoteServer =
+    settings.activeProvider === 'colab'
+      ? settings.colabBaseUrl.trim().length > 0
+      : settings.cloudApiKey.trim().length > 0;
+
   return (
     <div className="min-h-dvh bg-slate-50 text-slate-900 transition-colors duration-200 dark:bg-[#0F172A] dark:text-slate-100">
       <Header
         theme={settings.theme}
         onToggleTheme={handleToggleTheme}
-        hasRemoteServer={settings.serverUrl.trim().length > 0}
+        hasRemoteServer={hasRemoteServer}
       />
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
@@ -143,6 +146,7 @@ export function App() {
         {activeTab === 'tts' && (
           <TextToSpeechTab
             settings={settings}
+            onSaveSettings={handleSaveSettings}
             onClipSaved={handleClipSaved}
             onToast={addToast}
           />

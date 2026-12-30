@@ -12,9 +12,15 @@ import {
   Server,
   Type,
 } from 'lucide-react';
-import { formatFileSize, getExtensionForMime, triggerBlobDownload } from '../lib/audio';
-import { normalizeServerUrl, testServerConnection } from '../lib/api';
-import type { AppSettings, AudioClip, TabId } from '../types';
+import { VOICE_PRESETS } from '../constants/presets';
+import { formatFileSize } from '../lib/audio';
+import { testCloudConnection } from '../services/cloudApi';
+import {
+  normalizeColabBaseUrl,
+  testColabConnection,
+} from '../services/colabApi';
+import { saveAudioToDevice } from '../services/fileSaver';
+import type { AppSettings, AudioClip, AudioProvider, TabId } from '../types';
 import { AudioPlayerCard } from './AudioPlayerCard';
 import { ErrorBanner } from './ErrorBanner';
 
@@ -41,8 +47,12 @@ export function LibrarySettingsTab({
   onNavigateTab,
   onToast,
 }: LibrarySettingsTabProps) {
-  const [serverUrl, setServerUrl] = useState(settings.serverUrl);
-  const [apiKey, setApiKey] = useState(settings.apiKey);
+  const [activeProvider, setActiveProvider] = useState<AudioProvider>(
+    settings.activeProvider
+  );
+  const [colabBaseUrl, setColabBaseUrl] = useState(settings.colabBaseUrl);
+  const [cloudApiKey, setCloudApiKey] = useState(settings.cloudApiKey);
+  const [defaultVoice, setDefaultVoice] = useState(settings.defaultVoice);
   const [showKey, setShowKey] = useState(false);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [isTestingConnection, setIsTestingConnection] = useState(false);
@@ -53,9 +63,16 @@ export function LibrarySettingsTab({
   const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
 
   useEffect(() => {
-    setServerUrl(settings.serverUrl);
-    setApiKey(settings.apiKey);
-  }, [settings.serverUrl, settings.apiKey]);
+    setActiveProvider(settings.activeProvider);
+    setColabBaseUrl(settings.colabBaseUrl);
+    setCloudApiKey(settings.cloudApiKey);
+    setDefaultVoice(settings.defaultVoice);
+  }, [
+    settings.activeProvider,
+    settings.colabBaseUrl,
+    settings.cloudApiKey,
+    settings.defaultVoice,
+  ]);
 
   const performSaveSettings = async () => {
     setIsSavingSettings(true);
@@ -63,10 +80,12 @@ export function LibrarySettingsTab({
     try {
       await onSaveSettings({
         ...settings,
-        serverUrl: normalizeServerUrl(serverUrl),
-        apiKey: apiKey.trim(),
+        activeProvider,
+        colabBaseUrl: normalizeColabBaseUrl(colabBaseUrl),
+        cloudApiKey: cloudApiKey.trim(),
+        defaultVoice,
       });
-      onToast('success', 'تم حفظ إعدادات الاتصال محلياً بنجاح.');
+      onToast('success', 'تم حفظ الإعدادات محلياً بنجاح.');
     } catch (err) {
       setSettingsError({
         message: err instanceof Error ? err.message : 'تعذر حفظ الإعدادات.',
@@ -89,18 +108,19 @@ export function LibrarySettingsTab({
     setSettingsError(null);
     setLastLatencyMs(null);
 
-    const result = await testServerConnection(serverUrl, apiKey);
+    const result =
+      activeProvider === 'colab'
+        ? await testColabConnection(colabBaseUrl)
+        : await testCloudConnection(cloudApiKey);
+
     setIsTestingConnection(false);
 
     if (result.ok) {
-      setLastLatencyMs(result.latencyMs);
-      onToast(
-        'success',
-        `تم الاتصال بالخادم بنجاح (زمن الاستجابة: ${result.latencyMs} مللي ثانية).`
-      );
+      setLastLatencyMs(result.latencyMs ?? null);
+      onToast('success', result.messageAr);
     } else {
       setSettingsError({
-        message: result.error,
+        message: result.messageAr,
         retryAction: () => {
           void handleTestConnection();
         },
@@ -109,9 +129,21 @@ export function LibrarySettingsTab({
   };
 
   const handleDownloadClip = (clip: AudioClip) => {
-    const ext = getExtensionForMime(clip.mimeType);
-    triggerBlobDownload(clip.blob, `sawt-dz-${clip.mode}-${clip.id.slice(0, 6)}.${ext}`);
-    onToast('success', 'بدأ تحميل الملف الصوتي.');
+    void saveAudioToDevice(clip)
+      .then((res) =>
+        onToast(
+          'success',
+          res.method === 'capacitor-filesystem'
+            ? `تم حفظ الملف في الهاتف (${res.filename}).`
+            : `بدأ تحميل الملف الصوتي (${res.filename}).`
+        )
+      )
+      .catch((err) =>
+        onToast(
+          'error',
+          err instanceof Error ? err.message : 'تعذر حفظ الملف في الهاتف.'
+        )
+      );
   };
 
   return (
@@ -255,21 +287,60 @@ export function LibrarySettingsTab({
           />
         )}
 
+        {/* Active Provider Switcher */}
+        <div className="space-y-1.5">
+          <span className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+            مزوّد التوليد النشط
+          </span>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveProvider('colab');
+                setSettingsError(null);
+              }}
+              aria-pressed={activeProvider === 'colab'}
+              className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-bold transition active:scale-95 ${
+                activeProvider === 'colab'
+                  ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                  : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-[#0F172A]/60 dark:text-slate-300'
+              }`}
+            >
+              Google Colab
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveProvider('cloud');
+                setSettingsError(null);
+              }}
+              aria-pressed={activeProvider === 'cloud'}
+              className={`min-h-[44px] rounded-xl border px-3 py-2 text-xs font-bold transition active:scale-95 ${
+                activeProvider === 'cloud'
+                  ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-[#0F172A]/60 dark:text-slate-300'
+              }`}
+            >
+              Cloud TTS (API)
+            </button>
+          </div>
+        </div>
+
         <div className="space-y-1.5">
           <label
             htmlFor="colab-server-url"
             className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200"
           >
             <Server className="h-4 w-4 text-emerald-500" aria-hidden="true" />
-            <span>رابط خادم Colab / السحابة (Server URL)</span>
+            <span>رابط خادم Colab VoiceStudio</span>
           </label>
           <input
             id="colab-server-url"
             type="url"
             dir="ltr"
-            value={serverUrl}
-            onChange={(e) => setServerUrl(e.target.value)}
-            placeholder="https://your-colab-tunnel.ngrok-free.app"
+            value={colabBaseUrl}
+            onChange={(e) => setColabBaseUrl(e.target.value)}
+            placeholder="https://xxxx.trycloudflare.com"
             className="min-h-[46px] w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 dark:border-slate-700 dark:bg-[#0F172A]/80 dark:text-slate-100"
           />
         </div>
@@ -280,15 +351,15 @@ export function LibrarySettingsTab({
             className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200"
           >
             <KeyRound className="h-4 w-4 text-amber-500" aria-hidden="true" />
-            <span>مفتاح API السحابي (اختياري)</span>
+            <span>مفتاح Cloud API (Gemini أو OpenAI)</span>
           </label>
           <div className="relative flex items-center" dir="ltr">
             <input
               id="cloud-api-key"
               type={showKey ? 'text' : 'password'}
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="sk-..."
+              value={cloudApiKey}
+              onChange={(e) => setCloudApiKey(e.target.value)}
+              placeholder="AIza... أو sk-..."
               autoComplete="off"
               className="min-h-[46px] w-full rounded-2xl border border-slate-200 bg-slate-50 pe-12 ps-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 dark:border-slate-700 dark:bg-[#0F172A]/80 dark:text-slate-100"
             />
@@ -308,6 +379,27 @@ export function LibrarySettingsTab({
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
             يُحفظ المفتاح محلياً فقط داخل جهازك ولا يُشارك مع أي طرف ثالث.
           </p>
+        </div>
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor="default-voice-select"
+            className="block text-xs font-bold text-slate-700 dark:text-slate-200"
+          >
+            الصوت الافتراضي
+          </label>
+          <select
+            id="default-voice-select"
+            value={defaultVoice}
+            onChange={(e) => setDefaultVoice(e.target.value)}
+            className="min-h-[46px] w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 dark:border-slate-700 dark:bg-[#0F172A]/80 dark:text-slate-100"
+          >
+            {VOICE_PRESETS.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {preset.nameAr}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 pt-1">

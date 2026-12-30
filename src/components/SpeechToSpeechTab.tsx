@@ -13,13 +13,12 @@ import {
   formatDuration,
   formatFileSize,
   getAudioDuration,
-  getExtensionForMime,
   getSupportedRecorderMimeType,
   processLocalVoicePreset,
-  triggerBlobDownload,
   validateAudioFile,
 } from '../lib/audio';
-import { requestRemoteSts } from '../lib/api';
+import { generateColabSTS } from '../services/colabApi';
+import { saveAudioToDevice } from '../services/fileSaver';
 import type { AppSettings, AudioClip } from '../types';
 import { AudioPlayerCard } from './AudioPlayerCard';
 import { ErrorBanner } from './ErrorBanner';
@@ -46,7 +45,9 @@ export function SpeechToSpeechTab({
   const [isRecording, setIsRecording] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [sourceAudio, setSourceAudio] = useState<SourceAudio | null>(null);
-  const [selectedPresetId, setSelectedPresetId] = useState(VOICE_PRESETS[0].id);
+  const [selectedPresetId, setSelectedPresetId] = useState(
+    settings.defaultVoice || VOICE_PRESETS[0].id
+  );
   const [isConverting, setIsConverting] = useState(false);
   const [convertedClip, setConvertedClip] = useState<AudioClip | null>(null);
   const [error, setError] = useState<{ message: string; retryAction?: () => void } | null>(
@@ -319,14 +320,13 @@ export function SpeechToSpeechTab({
     try {
       let outputBlob: Blob;
       let outputDuration = sourceAudio.durationSec;
-      const useRemote = settings.serverUrl.trim().length > 0;
+      const useColab = settings.colabBaseUrl.trim().length > 0;
 
-      if (useRemote) {
-        outputBlob = await requestRemoteSts({
-          serverUrl: settings.serverUrl,
-          apiKey: settings.apiKey,
+      if (useColab) {
+        outputBlob = await generateColabSTS({
+          baseUrl: settings.colabBaseUrl,
           audioBlob: sourceAudio.blob,
-          voicePresetId: preset.id,
+          targetVoice: preset.id,
         });
         const measured = await getAudioDuration(outputBlob);
         if (measured > 0) outputDuration = measured;
@@ -357,8 +357,8 @@ export function SpeechToSpeechTab({
       setConvertedClip(clip);
       onToast(
         'success',
-        useRemote
-          ? 'تم تحويل الصوت عبر الخادم وحفظه في المكتبة.'
+        useColab
+          ? 'تم تحويل الصوت عبر خادم Colab وحفظه في المكتبة.'
           : 'تمت معالجة الصوت محلياً وحفظه في المكتبة بنجاح!'
       );
     } catch (err) {
@@ -547,12 +547,23 @@ export function SpeechToSpeechTab({
             title={convertedClip.title}
             subtitle={`الحجم: ${formatFileSize(convertedClip.sizeBytes)}`}
             badge="جاهز"
-            onDownload={() =>
-              triggerBlobDownload(
-                convertedClip.blob,
-                `sawt-dz-sts-${convertedClip.id.slice(0, 6)}.${getExtensionForMime(convertedClip.mimeType)}`
-              )
-            }
+            onDownload={() => {
+              void saveAudioToDevice(convertedClip)
+                .then((res) =>
+                  onToast(
+                    'success',
+                    res.method === 'capacitor-filesystem'
+                      ? `تم حفظ الملف في الهاتف (${res.filename}).`
+                      : `بدأ تحميل الملف الصوتي (${res.filename}).`
+                  )
+                )
+                .catch((err) =>
+                  onToast(
+                    'error',
+                    err instanceof Error ? err.message : 'تعذر حفظ الملف في الهاتف.'
+                  )
+                );
+            }}
           />
         </div>
       )}

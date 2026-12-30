@@ -14,11 +14,11 @@ import {
 import {
   formatFileSize,
   getAudioDuration,
-  getExtensionForMime,
   synthesizeOfflineTtsWav,
-  triggerBlobDownload,
 } from '../lib/audio';
-import { requestRemoteTts } from '../lib/api';
+import { generateCloudTTS, preprocessDarjaText } from '../services/cloudApi';
+import { generateColabTTS } from '../services/colabApi';
+import { saveAudioToDevice } from '../services/fileSaver';
 import type { AppSettings, AudioClip } from '../types';
 import { AudioPlayerCard } from './AudioPlayerCard';
 import { ErrorBanner } from './ErrorBanner';
@@ -26,6 +26,7 @@ import { VoicePresetSelector } from './VoicePresetSelector';
 
 interface TextToSpeechTabProps {
   settings: AppSettings;
+  onSaveSettings: (next: AppSettings) => Promise<void>;
   onClipSaved: (clip: AudioClip) => Promise<void>;
   onToast: (type: 'success' | 'info' | 'error', message: string) => void;
 }
@@ -34,12 +35,15 @@ const MAX_CHARS = 1000;
 
 export function TextToSpeechTab({
   settings,
+  onSaveSettings,
   onClipSaved,
   onToast,
 }: TextToSpeechTabProps) {
   const [text, setText] = useState('');
   const [selectedToneId, setSelectedToneId] = useState(TONE_CHIPS[2].id);
-  const [selectedPresetId, setSelectedPresetId] = useState(VOICE_PRESETS[0].id);
+  const [selectedPresetId, setSelectedPresetId] = useState(
+    settings.defaultVoice || VOICE_PRESETS[0].id
+  );
   const [speed, setSpeed] = useState(1.0);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatedClip, setGeneratedClip] = useState<AudioClip | null>(null);
@@ -87,6 +91,13 @@ export function TextToSpeechTab({
     setError(null);
   };
 
+  const handleToggleDarjaPreprocess = () => {
+    void onSaveSettings({
+      ...settings,
+      darjaPreprocessEnabled: !settings.darjaPreprocessEnabled,
+    }).catch(() => {});
+  };
+
   const speakWithBrowserIfAvailable = (utteranceText: string, rate: number) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
@@ -113,29 +124,45 @@ export function TextToSpeechTab({
     const preset =
       VOICE_PRESETS.find((p) => p.id === selectedPresetId) ?? VOICE_PRESETS[0];
 
+    const preparedText = settings.darjaPreprocessEnabled
+      ? preprocessDarjaText(trimmed)
+      : trimmed;
+
     setError(null);
     setIsGenerating(true);
 
     try {
       let audioBlob: Blob;
       let durationSec: number;
-      const useRemote = settings.serverUrl.trim().length > 0;
+      let sourceMode: 'colab' | 'cloud' | 'offline' = 'offline';
 
-      if (useRemote) {
-        audioBlob = await requestRemoteTts({
-          serverUrl: settings.serverUrl,
-          apiKey: settings.apiKey,
+      if (settings.activeProvider === 'cloud' && settings.cloudApiKey.trim()) {
+        sourceMode = 'cloud';
+        audioBlob = await generateCloudTTS({
+          apiKey: settings.cloudApiKey,
           text: trimmed,
-          voicePresetId: preset.id,
-          toneId: activeTone.id,
+          voice: preset.id,
+          speed,
+          preprocessDarja: settings.darjaPreprocessEnabled,
+        });
+        durationSec = await getAudioDuration(audioBlob);
+      } else if (
+        settings.activeProvider === 'colab' &&
+        settings.colabBaseUrl.trim()
+      ) {
+        sourceMode = 'colab';
+        audioBlob = await generateColabTTS({
+          baseUrl: settings.colabBaseUrl,
+          text: preparedText,
+          voice: preset.id,
           speed,
         });
         durationSec = await getAudioDuration(audioBlob);
       } else {
-        const offline = synthesizeOfflineTtsWav(trimmed, speed, preset);
+        const offline = synthesizeOfflineTtsWav(preparedText, speed, preset);
         audioBlob = offline.blob;
         durationSec = offline.durationSec;
-        speakWithBrowserIfAvailable(trimmed, speed);
+        speakWithBrowserIfAvailable(preparedText, speed);
       }
 
       const previewSnippet =
@@ -148,7 +175,7 @@ export function TextToSpeechTab({
         voicePresetId: preset.id,
         voicePresetName: preset.nameAr,
         toneLabel: activeTone.labelAr,
-        textPreview: trimmed,
+        textPreview: preparedText,
         durationSec,
         mimeType: audioBlob.type || 'audio/wav',
         sizeBytes: audioBlob.size,
@@ -160,9 +187,11 @@ export function TextToSpeechTab({
       setGeneratedClip(clip);
       onToast(
         'success',
-        useRemote
-          ? 'تم توليد الصوت عبر الخادم وحفظه في المكتبة.'
-          : 'تم توليد معاينة الصوت محلياً وحفظها في المكتبة!'
+        sourceMode === 'colab'
+          ? 'تم توليد الصوت عبر خادم Colab وحفظه في المكتبة.'
+          : sourceMode === 'cloud'
+            ? 'تم توليد الصوت عبر السحابة وحفظه في المكتبة.'
+            : 'تم توليد معاينة الصوت محلياً وحفظها في المكتبة!'
       );
     } catch (err) {
       setError({
@@ -334,6 +363,40 @@ export function TextToSpeechTab({
           </div>
         </div>
 
+        {/* Darja Text Pre-Processor Toggle */}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={settings.darjaPreprocessEnabled}
+          onClick={handleToggleDarjaPreprocess}
+          className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50 px-3.5 py-2.5 text-start transition hover:border-emerald-500/40 dark:border-slate-700/80 dark:bg-[#0F172A]/60"
+        >
+          <div className="min-w-0 flex-1">
+            <span className="block text-xs font-bold text-slate-800 dark:text-slate-100">
+              تحسين نطق الدارجة تلقائياً
+            </span>
+            <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+              تنظيف الرموز الزائدة وإضافة وقفات طبيعية قبل الإرسال للـ TTS
+            </span>
+          </div>
+          <span
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+              settings.darjaPreprocessEnabled
+                ? 'bg-emerald-500'
+                : 'bg-slate-300 dark:bg-slate-600'
+            }`}
+            aria-hidden="true"
+          >
+            <span
+              className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                settings.darjaPreprocessEnabled
+                  ? '-translate-x-0.5'
+                  : '-translate-x-5'
+              }`}
+            />
+          </span>
+        </button>
+
         <button
           type="button"
           onClick={handleGenerate}
@@ -366,12 +429,23 @@ export function TextToSpeechTab({
             title={generatedClip.title}
             subtitle={`${generatedClip.voicePresetName} • ${generatedClip.toneLabel ?? ''} • ${formatFileSize(generatedClip.sizeBytes)}`}
             badge="كتابة لصوت"
-            onDownload={() =>
-              triggerBlobDownload(
-                generatedClip.blob,
-                `sawt-dz-tts-${generatedClip.id.slice(0, 6)}.${getExtensionForMime(generatedClip.mimeType)}`
-              )
-            }
+            onDownload={() => {
+              void saveAudioToDevice(generatedClip)
+                .then((res) =>
+                  onToast(
+                    'success',
+                    res.method === 'capacitor-filesystem'
+                      ? `تم حفظ الملف في الهاتف (${res.filename}).`
+                      : `بدأ تحميل الملف الصوتي (${res.filename}).`
+                  )
+                )
+                .catch((err) =>
+                  onToast(
+                    'error',
+                    err instanceof Error ? err.message : 'تعذر حفظ الملف في الهاتف.'
+                  )
+                );
+            }}
           />
         </div>
       )}

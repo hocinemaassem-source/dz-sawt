@@ -40,9 +40,14 @@ export interface AudioClip {
   createdAt: number;
 }
 
+export type AudioProvider = 'colab' | 'cloud';
+
 export interface AppSettings {
-  serverUrl: string;
-  apiKey: string;
+  colabBaseUrl: string;
+  cloudApiKey: string;
+  activeProvider: AudioProvider;
+  defaultVoice: string;
+  darjaPreprocessEnabled: boolean;
   theme: ThemeMode;
 }
 

@@ -147,17 +147,6 @@ export function AudioPlayerCard({
           </div>
         </div>
 
-        {onDownload && (
-          <button
-            type="button"
-            onClick={onDownload}
-            aria-label="تحميل الملف الصوتي"
-            className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition active:scale-95 hover:border-emerald-500/50 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200 dark:hover:text-emerald-400"
-          >
-            <Download className="h-4 w-4" aria-hidden="true" />
-          </button>
-        )}
-
         {onDelete && (
           <button
             type="button"
@@ -169,6 +158,19 @@ export function AudioPlayerCard({
           </button>
         )}
       </div>
+
+      {onDownload && (
+        <div className="mt-2.5 border-t border-slate-100 pt-2.5 dark:border-slate-700/60">
+          <button
+            type="button"
+            onClick={onDownload}
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-700 transition active:scale-[0.99] hover:bg-emerald-500/20 dark:text-emerald-300"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            <span>احفظ في الهاتف</span>
+          </button>
+        </div>
+      )}
 
       {playbackError && (
         <p className="mt-2 text-xs font-medium text-red-600 dark:text-red-400">

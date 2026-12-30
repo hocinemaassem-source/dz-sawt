@@ -1,0 +1,340 @@
+import { encodeWavFromPcm } from '../lib/audio';
+
+const CLOUD_TIMEOUT_MS = 30_000;
+const CONNECTION_TIMEOUT_MS = 10_000;
+
+export type CloudVendor = 'gemini' | 'openai';
+
+export interface CloudTTSParams {
+  apiKey: string;
+  text: string;
+  voice: string;
+  speed: number;
+  preprocessDarja?: boolean;
+}
+
+export interface CloudConnectionResult {
+  ok: boolean;
+  vendor?: CloudVendor;
+  latencyMs?: number;
+  messageAr: string;
+}
+
+const DARJA_CONNECTORS = [
+  'بصح',
+  'مبعد',
+  'من بعد',
+  'يعني',
+  'خاطر',
+  'على خاطر',
+  'مالا',
+  'إذن',
+  'بالتالي',
+];
+
+/**
+ * Lightweight client-side Algerian Darja text pre-processor:
+ * - Removes markdown symbols, repeated noise characters, and tatweel
+ * - Collapses excessive punctuation and whitespace
+ * - Inserts natural Arabic pause commas (،) before common Darja connectors
+ * - Ensures clean terminal punctuation for natural TTS prosody
+ */
+export function preprocessDarjaText(rawText: string): string {
+  let cleaned = rawText
+    // Remove markdown formatting & stray noisy symbols while preserving Arabic/Latin/digits/punctuation
+    .replace(/[*_`~#^<>|\\[\]{}]/g, ' ')
+    // Remove Arabic tatweel elongation (ـ)
+    .replace(/\u0640+/g, '')
+    // Collapse repeated exclamation / question / dot marks
+    .replace(/!{2,}/g, '!')
+    .replace(/[؟?]{2,}/g, '؟')
+    .replace(/\.{2,}/g, '.')
+    // Normalize ASCII comma to Arabic comma when next to Arabic text
+    .replace(/,/g, '،')
+    // Collapse extra whitespace
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleaned) return '';
+
+  // Add a natural Arabic comma pause before Darja discourse connectors when missing punctuation
+  for (const connector of DARJA_CONNECTORS) {
+    const pattern = new RegExp(`([^،.!؟:\\s]\\s+)(${connector})(?=\\s)`, 'g');
+    cleaned = cleaned.replace(pattern, '$1، $2');
+  }
+
+  // Clean duplicate commas and normalize spacing around Arabic comma
+  cleaned = cleaned
+    .replace(/\s*،\s*/g, '، ')
+    .replace(/(،\s*){2,}/g, '، ')
+    .trim();
+
+  // Ensure terminal punctuation for clean TTS sentence closure
+  if (!/[.!؟]$/.test(cleaned)) {
+    cleaned = `${cleaned}.`;
+  }
+
+  return cleaned;
+}
+
+export function detectCloudVendor(apiKey: string): CloudVendor {
+  return apiKey.trim().startsWith('AIza') ? 'gemini' : 'openai';
+}
+
+function mapPresetToOpenAIVoice(presetId: string): string {
+  switch (presetId) {
+    case 'dz-narrator-deep':
+      return 'onyx';
+    case 'dz-promo-energetic':
+      return 'echo';
+    case 'dz-female-warm':
+      return 'nova';
+    case 'dz-darja-casual':
+    default:
+      return 'alloy';
+  }
+}
+
+function mapPresetToGeminiVoice(presetId: string): string {
+  switch (presetId) {
+    case 'dz-narrator-deep':
+      return 'Charon';
+    case 'dz-promo-energetic':
+      return 'Puck';
+    case 'dz-female-warm':
+      return 'Kore';
+    case 'dz-darja-casual':
+    default:
+      return 'Zephyr';
+  }
+}
+
+function decodeBase64ToUint8Array(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function pcm16BytesToWavBlob(bytes: Uint8Array, sampleRate = 24000): Blob {
+  const sampleCount = Math.floor(bytes.byteLength / 2);
+  const pcm = new Float32Array(sampleCount);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 0; i < sampleCount; i++) {
+    pcm[i] = view.getInt16(i * 2, true) / 0x8000;
+  }
+  return encodeWavFromPcm([pcm], sampleRate);
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Verifies the user-provided Cloud API key (Gemini or OpenAI) without hardcoding any credentials.
+ */
+export async function testCloudConnection(
+  apiKey: string
+): Promise<CloudConnectionResult> {
+  const trimmedKey = apiKey.trim();
+  if (!trimmedKey) {
+    return {
+      ok: false,
+      messageAr: 'يرجى إدخال مفتاح Cloud API (Gemini أو OpenAI) أولاً.',
+    };
+  }
+
+  const vendor = detectCloudVendor(trimmedKey);
+  const start = performance.now();
+
+  try {
+    const res =
+      vendor === 'gemini'
+        ? await fetchWithTimeout(
+            `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(trimmedKey)}`,
+            { method: 'GET' },
+            CONNECTION_TIMEOUT_MS
+          )
+        : await fetchWithTimeout(
+            'https://api.openai.com/v1/models',
+            {
+              method: 'GET',
+              headers: { Authorization: `Bearer ${trimmedKey}` },
+            },
+            CONNECTION_TIMEOUT_MS
+          );
+
+    const latencyMs = Math.round(performance.now() - start);
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        return {
+          ok: false,
+          vendor,
+          messageAr: 'مفتاح API غير صالح أو منتهي الصلاحية. تحقق من المفتاح وحاول مجدداً.',
+        };
+      }
+      return {
+        ok: false,
+        vendor,
+        messageAr: `فشل التحقق من مزود السحابة (رمز الخطأ ${res.status}).`,
+      };
+    }
+
+    const vendorLabel = vendor === 'gemini' ? 'Gemini TTS' : 'OpenAI TTS';
+    return {
+      ok: true,
+      vendor,
+      latencyMs,
+      messageAr: `تم التحقق من اتصال ${vendorLabel} بنجاح (${latencyMs} مللي ثانية).`,
+    };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return {
+        ok: false,
+        vendor,
+        messageAr: 'انتهت مهلة الاتصال بمزود السحابة (10 ثوانٍ). تحقق من اتصال الإنترنت.',
+      };
+    }
+    return {
+      ok: false,
+      vendor,
+      messageAr: 'تعذر الاتصال بخدمة السحابة. تحقق من اتصال الإنترنت.',
+    };
+  }
+}
+
+/**
+ * Generates TTS audio via Gemini TTS or OpenAI-compatible TTS using the user's API key.
+ */
+export async function generateCloudTTS({
+  apiKey,
+  text,
+  voice,
+  speed,
+  preprocessDarja = true,
+}: CloudTTSParams): Promise<Blob> {
+  const trimmedKey = apiKey.trim();
+  if (!trimmedKey) {
+    throw new Error('يرجى إدخال مفتاح Cloud API في الإعدادات لاستخدام الوضع السحابي.');
+  }
+
+  const processedText = preprocessDarja ? preprocessDarjaText(text) : text.trim();
+  if (!processedText) {
+    throw new Error('النص فارغ بعد المعالجة. يرجى كتابة نص صالح.');
+  }
+
+  const vendor = detectCloudVendor(trimmedKey);
+
+  try {
+    if (vendor === 'gemini') {
+      const voiceName = mapPresetToGeminiVoice(voice);
+      const res = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(trimmedKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: processedText }] }],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName },
+                },
+              },
+            },
+          }),
+        },
+        CLOUD_TIMEOUT_MS
+      );
+
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          throw new Error('مفتاح Gemini API غير صالح أو غير مصرح له.');
+        }
+        throw new Error(`فشل توليد الصوت عبر Gemini TTS (رمز الخطأ ${res.status}).`);
+      }
+
+      const data = (await res.json()) as {
+        candidates?: Array<{
+          content?: {
+            parts?: Array<{
+              inlineData?: { mimeType?: string; data?: string };
+            }>;
+          };
+        }>;
+      };
+
+      const inlineData = data.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+      if (!inlineData?.data) {
+        throw new Error('لم يُرجع Gemini TTS بيانات صوتية صالحة.');
+      }
+
+      const bytes = decodeBase64ToUint8Array(inlineData.data);
+      const mime = (inlineData.mimeType ?? 'audio/L16').toLowerCase();
+      if (mime.includes('l16') || mime.includes('pcm')) {
+        const rateMatch = mime.match(/rate=(\d+)/);
+        const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+        return pcm16BytesToWavBlob(bytes, sampleRate);
+      }
+      const copy = new Uint8Array(bytes.length);
+      copy.set(bytes);
+      return new Blob([copy.buffer], { type: inlineData.mimeType || 'audio/wav' });
+    }
+
+    // OpenAI-compatible TTS endpoint
+    const openAIVoice = mapPresetToOpenAIVoice(voice);
+    const res = await fetchWithTimeout(
+      'https://api.openai.com/v1/audio/speech',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${trimmedKey}`,
+        },
+        body: JSON.stringify({
+          model: 'gpt-4o-mini-tts',
+          input: processedText,
+          voice: openAIVoice,
+          speed: Math.min(4, Math.max(0.25, speed)),
+          response_format: 'wav',
+        }),
+      },
+      CLOUD_TIMEOUT_MS
+    );
+
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        throw new Error('مفتاح OpenAI API غير صالح أو منتهي الصلاحية.');
+      }
+      if (res.status === 429) {
+        throw new Error('تم تجاوز الحد المسموح به من الطلبات. حاول مرة أخرى لاحقاً.');
+      }
+      throw new Error(`فشل توليد الصوت عبر Cloud TTS (رمز الخطأ ${res.status}).`);
+    }
+
+    const blob = await res.blob();
+    if (blob.size === 0) {
+      throw new Error('أعاد الخادم السحابي ملفاً صوتياً فارغاً.');
+    }
+    return blob;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('انتهت مهلة توليد الصوت السحابي. تحقق من الإنترنت وحاول مجدداً.');
+    }
+    if (err instanceof Error) throw err;
+    throw new Error('تعذر الاتصال بخدمة توليد الصوت السحابية.');
+  }
+}

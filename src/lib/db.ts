@@ -1,21 +1,9 @@
-import type { AppSettings, AudioClip } from '../types';
+import type { AudioClip } from '../types';
 
 const DB_NAME = 'sawt-dz-db';
 const DB_VERSION = 1;
 const CLIPS_STORE = 'clips';
 const SETTINGS_STORE = 'settings';
-const SETTINGS_KEY = 'app-settings';
-
-export const DEFAULT_SETTINGS: AppSettings = {
-  serverUrl: '',
-  apiKey: '',
-  theme: 'dark',
-};
-
-interface SettingsRecord {
-  key: string;
-  value: AppSettings;
-}
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -96,44 +84,6 @@ export async function deleteClip(id: string): Promise<void> {
     tx.onerror = () => {
       db.close();
       reject(tx.error ?? new Error('تعذر حذف المقطع الصوتي'));
-    };
-  });
-}
-
-export async function getSettings(): Promise<AppSettings> {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(SETTINGS_STORE, 'readonly');
-    const store = tx.objectStore(SETTINGS_STORE);
-    const request = store.get(SETTINGS_KEY);
-
-    request.onsuccess = () => {
-      const record = request.result as SettingsRecord | undefined;
-      resolve(record ? { ...DEFAULT_SETTINGS, ...record.value } : { ...DEFAULT_SETTINGS });
-    };
-    request.onerror = () => {
-      db.close();
-      reject(request.error ?? new Error('تعذر قراءة الإعدادات المحفوظة'));
-    };
-    tx.oncomplete = () => db.close();
-  });
-}
-
-export async function saveSettings(settings: AppSettings): Promise<void> {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(SETTINGS_STORE, 'readwrite');
-    const store = tx.objectStore(SETTINGS_STORE);
-    const record: SettingsRecord = { key: SETTINGS_KEY, value: settings };
-    store.put(record);
-
-    tx.oncomplete = () => {
-      db.close();
-      resolve();
-    };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error ?? new Error('تعذر حفظ الإعدادات'));
     };
   });
 }
