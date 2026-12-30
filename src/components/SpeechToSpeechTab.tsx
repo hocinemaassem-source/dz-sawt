@@ -326,9 +326,7 @@ export function SpeechToSpeechTab({
     try {
       let outputBlob: Blob;
       let outputDuration = sourceAudio.durationSec;
-      const useColab =
-        settings.activeProvider === 'colab' &&
-        settings.colabBaseUrl.trim().length > 0;
+      const useColab = settings.colabBaseUrl.trim().length > 0;
 
       if (useColab) {
         outputBlob = await generateColabSTS({

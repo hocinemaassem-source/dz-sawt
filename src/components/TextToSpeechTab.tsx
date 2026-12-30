@@ -144,6 +144,7 @@ export function TextToSpeechTab({
           text: preparedText,
           speed,
           voicePresetId: preset.id,
+          onEnd: () => setIsSpeakingFree(false),
         });
         onToast(
           'success',

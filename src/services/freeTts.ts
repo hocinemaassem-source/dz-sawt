@@ -5,6 +5,7 @@ export interface FreeDeviceTTSParams {
   text: string;
   speed: number;
   voicePresetId?: string;
+  onEnd?: () => void;
 }
 
 export interface FreeDeviceTTSResult {
@@ -42,8 +43,9 @@ function pickWebArabicVoice(): SpeechSynthesisVoice | null {
 
 function speakViaWebSpeech(
   text: string,
-  speed: number,
-  pitch: number
+  rate: number,
+  pitch: number,
+  onEnd?: () => void
 ): FreeDeviceTTSResult {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     throw new Error('المتصفح الحالي لا يدعم النطق المجاني (Web Speech API).');
@@ -58,8 +60,10 @@ function speakViaWebSpeech(
   if (arabicVoice) {
     utterance.voice = arabicVoice;
   }
-  utterance.rate = Math.min(2.0, Math.max(0.5, speed));
+  utterance.rate = rate;
   utterance.pitch = pitch;
+  utterance.onend = () => onEnd?.();
+  utterance.onerror = () => onEnd?.();
   window.speechSynthesis.speak(utterance);
 
   return { engine: 'web-speech', lang };
@@ -74,6 +78,7 @@ export async function speakWithFreeDeviceTTS({
   text,
   speed,
   voicePresetId,
+  onEnd,
 }: FreeDeviceTTSParams): Promise<FreeDeviceTTSResult> {
   const cleaned = text.trim();
   if (!cleaned) {
@@ -96,14 +101,18 @@ export async function speakWithFreeDeviceTTS({
           volume: 1.0,
           category: 'ambient',
         });
+        onEnd?.();
         return { engine: 'capacitor-tts', lang };
       } catch {
         // Try next Arabic locale fallback
       }
     }
+    throw new Error(
+      'تعذر تشغيل النطق على الجهاز. تأكد من تفعيل محرك تحويل النص إلى كلام العربي في إعدادات أندرويد.'
+    );
   }
 
-  return speakViaWebSpeech(cleaned, clampedRate, pitch);
+  return speakViaWebSpeech(cleaned, clampedRate, pitch, onEnd);
 }
 
 export async function stopFreeDeviceTTS(): Promise<void> {
@@ -117,6 +126,7 @@ export async function stopFreeDeviceTTS(): Promise<void> {
 
 export async function testFreeDeviceTTS(): Promise<{
   ok: boolean;
+  latencyMs?: number;
   messageAr: string;
 }> {
   if (Capacitor.isNativePlatform()) {
@@ -131,8 +141,9 @@ export async function testFreeDeviceTTS(): Promise<{
       };
     } catch {
       return {
-        ok: true,
-        messageAr: 'النطق المجاني على الجهاز مفعّل وجاهز للاستخدام بدون مفتاح API.',
+        ok: false,
+        messageAr:
+          'تعذر الوصول لمحرك النطق على الجهاز. تأكد من تفعيل محرك تحويل النص إلى كلام في إعدادات أندرويد.',
       };
     }
   }

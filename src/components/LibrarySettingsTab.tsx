@@ -109,26 +109,12 @@ export function LibrarySettingsTab({
     setSettingsError(null);
     setLastLatencyMs(null);
 
-    if (activeProvider === 'free') {
-      const freeResult = await testFreeDeviceTTS();
-      setIsTestingConnection(false);
-      if (freeResult.ok) {
-        onToast('success', freeResult.messageAr);
-      } else {
-        setSettingsError({
-          message: freeResult.messageAr,
-          retryAction: () => {
-            void handleTestConnection();
-          },
-        });
-      }
-      return;
-    }
-
     const result =
-      activeProvider === 'colab'
-        ? await testColabConnection(colabBaseUrl)
-        : await testCloudConnection(cloudApiKey);
+      activeProvider === 'free'
+        ? await testFreeDeviceTTS()
+        : activeProvider === 'colab'
+          ? await testColabConnection(colabBaseUrl)
+          : await testCloudConnection(cloudApiKey);
 
     setIsTestingConnection(false);
 
