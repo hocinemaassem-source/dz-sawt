@@ -18,19 +18,26 @@ export function computeFreeTtsPitch(
   pitchPercent?: number,
   voicePresetId?: string
 ): number {
-  if (typeof pitchPercent === 'number' && Number.isFinite(pitchPercent)) {
-    return Math.min(2.0, Math.max(0.5, Number((1 + pitchPercent / 100).toFixed(2))));
-  }
+  let basePitch = 1.0;
   switch (voicePresetId) {
     case 'dz-narrator-deep':
-      return 0.88;
+      basePitch = 0.88;
+      break;
     case 'dz-female-warm':
-      return 1.12;
+      basePitch = 1.12;
+      break;
     case 'dz-promo-energetic':
-      return 1.04;
+      basePitch = 1.04;
+      break;
     default:
-      return 1.0;
+      basePitch = 1.0;
   }
+
+  if (typeof pitchPercent === 'number' && Number.isFinite(pitchPercent)) {
+    const adjusted = basePitch * (1 + pitchPercent / 100);
+    return Math.min(2.0, Math.max(0.5, Number(adjusted.toFixed(2))));
+  }
+  return basePitch;
 }
 
 function pickWebArabicVoice(): SpeechSynthesisVoice | null {

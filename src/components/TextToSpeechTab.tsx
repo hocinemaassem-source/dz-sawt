@@ -59,7 +59,14 @@ export function TextToSpeechTab({
   );
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const proControls = settings.proVoiceControls;
+  const saveTimerRef = useRef<number | null>(null);
+  const [proControls, setProControls] = useState<ProVoiceControls>(
+    settings.proVoiceControls
+  );
+
+  useEffect(() => {
+    setProControls(settings.proVoiceControls);
+  }, [settings.proVoiceControls]);
 
   useEffect(() => {
     if (settings.defaultVoice) {
@@ -69,6 +76,9 @@ export function TextToSpeechTab({
 
   useEffect(() => {
     return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
       void stopFreeDeviceTTS();
     };
   }, []);
@@ -77,10 +87,16 @@ export function TextToSpeechTab({
     TONE_CHIPS.find((t) => t.id === selectedToneId) ?? TONE_CHIPS[0];
 
   const handleProControlsChange = (nextControls: ProVoiceControls) => {
-    void onSaveSettings({
-      ...settings,
-      proVoiceControls: nextControls,
-    }).catch(() => {});
+    setProControls(nextControls);
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      void onSaveSettings({
+        ...settings,
+        proVoiceControls: nextControls,
+      }).catch(() => {});
+    }, 250);
   };
 
   const handleSelectTone = (toneId: string) => {
@@ -88,7 +104,19 @@ export function TextToSpeechTab({
     const tone = TONE_CHIPS.find((t) => t.id === toneId);
     if (tone) {
       const clampedRate = Math.min(1.4, Math.max(0.7, tone.defaultSpeed));
-      handleProControlsChange({ ...proControls, rate: clampedRate });
+      const mappedEmotion: ProVoiceControls['emotionStyle'] =
+        toneId === 'promo'
+          ? 'promo-energetic'
+          : toneId === 'storyteller'
+            ? 'storyteller'
+            : toneId === 'formal-news'
+              ? 'news-serious'
+              : 'casual-warm';
+      handleProControlsChange({
+        ...proControls,
+        rate: clampedRate,
+        emotionStyle: mappedEmotion,
+      });
     }
   };
 

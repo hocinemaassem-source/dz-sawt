@@ -283,9 +283,12 @@ describe('Pro Voice Controls wiring', () => {
     expect(body.temperature).toBe(0.78);
   });
 
-  it('maps pitchPercent (-20% to +20%) to Free Device TTS pitch multiplier', () => {
+  it('maps pitchPercent (-20% to +20%) to Free Device TTS pitch multiplier while preserving preset base pitch', () => {
     expect(computeFreeTtsPitch(-20)).toBe(0.8);
     expect(computeFreeTtsPitch(0)).toBe(1);
     expect(computeFreeTtsPitch(20)).toBe(1.2);
+    expect(computeFreeTtsPitch(0, 'dz-narrator-deep')).toBe(0.88);
+    expect(computeFreeTtsPitch(0, 'dz-female-warm')).toBe(1.12);
+    expect(computeFreeTtsPitch(10, 'dz-narrator-deep')).toBe(0.97);
   });
 });

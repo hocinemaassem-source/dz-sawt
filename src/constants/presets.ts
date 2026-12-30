@@ -1,4 +1,10 @@
-import type { ToneChip, VoicePreset } from '../types';
+import type {
+  EmotionStyleId,
+  ProVoiceControls,
+  ProVoicePreset,
+  ToneChip,
+  VoicePreset,
+} from '../types';
 
 export const VOICE_PRESETS: VoicePreset[] = [
   {
@@ -103,7 +109,7 @@ export const ACCEPTED_AUDIO_MIME_TYPES = [
 ];
 export const MAX_AUDIO_FILE_BYTES = 25 * 1024 * 1024; // 25 MB
 
-export const DEFAULT_PRO_VOICE_CONTROLS: import('../types').ProVoiceControls = {
+export const DEFAULT_PRO_VOICE_CONTROLS: ProVoiceControls = {
   rate: 1.0,
   pitchPercent: 0,
   emotionStyle: 'natural',
@@ -112,7 +118,7 @@ export const DEFAULT_PRO_VOICE_CONTROLS: import('../types').ProVoiceControls = {
 };
 
 export const EMOTION_STYLES: {
-  id: import('../types').EmotionStyleId;
+  id: EmotionStyleId;
   labelAr: string;
   geminiDirective: string;
   colabTemperature: number;
@@ -149,7 +155,7 @@ export const EMOTION_STYLES: {
   },
 ];
 
-export const PRO_VOICE_PRESETS: import('../types').ProVoicePreset[] = [
+export const PRO_VOICE_PRESETS: ProVoicePreset[] = [
   {
     id: 'preset-promo',
     labelAr: 'إعلان حماسي',
