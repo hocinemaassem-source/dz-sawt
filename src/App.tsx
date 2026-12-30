@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
+import { SplashScreen } from '@capacitor/splash-screen';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import { BottomNav } from './components/BottomNav';
 import { Header } from './components/Header';
 import { LibrarySettingsTab } from './components/LibrarySettingsTab';
@@ -15,11 +19,21 @@ import type { AppSettings, AudioClip, TabId, ToastItem } from './types';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<TabId>('sts');
+  const [tabHistory, setTabHistory] = useState<TabId[]>(['sts']);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [clips, setClips] = useState<AudioClip[]>([]);
   const [isLoadingClips, setIsLoadingClips] = useState(true);
   const [clipsError, setClipsError] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const lastBackPressRef = useRef<number>(0);
+
+  const navigateTab = useCallback((nextTab: TabId) => {
+    setActiveTab((prev) => {
+      if (prev === nextTab) return prev;
+      setTabHistory((hist) => [...hist.slice(-9), nextTab]);
+      return nextTab;
+    });
+  }, []);
 
   const addToast = useCallback(
     (type: ToastItem['type'], message: string) => {
@@ -36,22 +50,66 @@ export function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Apply Dark/Light theme class & status bar theme-color meta tag
+  // Apply Dark/Light theme class, status bar theme-color meta tag, and native Capacitor StatusBar
   useEffect(() => {
     const root = document.documentElement;
-    if (settings.theme === 'dark') {
+    const isDark = settings.theme === 'dark';
+    if (isDark) {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
     }
+    const bgHex = isDark ? '#0F172A' : '#F8FAFC';
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute(
-        'content',
-        settings.theme === 'dark' ? '#0F172A' : '#F8FAFC'
+      metaTheme.setAttribute('content', bgHex);
+    }
+    if (Capacitor.isNativePlatform()) {
+      void StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light }).catch(
+        () => {}
       );
+      void StatusBar.setBackgroundColor({ color: bgHex }).catch(() => {});
     }
   }, [settings.theme]);
+
+  // Hide native splash screen cleanly once React mounts
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    void SplashScreen.hide().catch(() => {});
+  }, []);
+
+  // Handle Android hardware back button: navigate back between tabs, or confirm exit on home tab
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    const listenerPromise = CapacitorApp.addListener('backButton', () => {
+      if (tabHistory.length > 1) {
+        const nextHistory = tabHistory.slice(0, -1);
+        const previousTab = nextHistory[nextHistory.length - 1] ?? 'sts';
+        setTabHistory(nextHistory);
+        setActiveTab(previousTab);
+        return;
+      }
+
+      if (activeTab !== 'sts') {
+        setTabHistory(['sts']);
+        setActiveTab('sts');
+        return;
+      }
+
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2200) {
+        void CapacitorApp.exitApp();
+      } else {
+        lastBackPressRef.current = now;
+        addToast('info', 'اضغط مرة أخرى للخروج من تطبيق صوت ديزاد.');
+      }
+    });
+
+    return () => {
+      void listenerPromise.then((handle) => handle.remove());
+    };
+  }, [activeTab, tabHistory, addToast]);
 
   const loadLibrary = useCallback(async () => {
     setIsLoadingClips(true);
@@ -161,7 +219,7 @@ export function App() {
             onDeleteClip={handleDeleteClip}
             settings={settings}
             onSaveSettings={handleSaveSettings}
-            onNavigateTab={setActiveTab}
+            onNavigateTab={navigateTab}
             onToast={addToast}
           />
         )}
@@ -169,7 +227,7 @@ export function App() {
 
       <BottomNav
         activeTab={activeTab}
-        onChangeTab={setActiveTab}
+        onChangeTab={navigateTab}
         clipCount={clips.length}
       />
     </div>

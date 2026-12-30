@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">صوت ديزاد</string>
+    <string name="title_activity_main">صوت ديزاد</string>
+    <string name="package_name">dz.sawt.studio</string>
+    <string name="custom_url_scheme">dz.sawt.studio</string>
+</resources>
