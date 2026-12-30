@@ -1,0 +1,379 @@
+import { useRef, useState } from 'react';
+import {
+  Eraser,
+  Gauge,
+  Loader2,
+  Sparkles,
+  Volume2,
+} from 'lucide-react';
+import {
+  DARJA_DIACRITIC_HELPERS,
+  TONE_CHIPS,
+  VOICE_PRESETS,
+} from '../constants/presets';
+import {
+  formatFileSize,
+  getAudioDuration,
+  synthesizeOfflineTtsWav,
+  triggerBlobDownload,
+} from '../lib/audio';
+import { requestRemoteTts } from '../lib/api';
+import type { AppSettings, AudioClip } from '../types';
+import { AudioPlayerCard } from './AudioPlayerCard';
+import { ErrorBanner } from './ErrorBanner';
+import { VoicePresetSelector } from './VoicePresetSelector';
+
+interface TextToSpeechTabProps {
+  settings: AppSettings;
+  onClipSaved: (clip: AudioClip) => Promise<void>;
+  onToast: (type: 'success' | 'info' | 'error', message: string) => void;
+}
+
+const MAX_CHARS = 1000;
+
+export function TextToSpeechTab({
+  settings,
+  onClipSaved,
+  onToast,
+}: TextToSpeechTabProps) {
+  const [text, setText] = useState('');
+  const [selectedToneId, setSelectedToneId] = useState(TONE_CHIPS[2].id);
+  const [selectedPresetId, setSelectedPresetId] = useState(VOICE_PRESETS[0].id);
+  const [speed, setSpeed] = useState(1.0);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generatedClip, setGeneratedClip] = useState<AudioClip | null>(null);
+  const [error, setError] = useState<{ message: string; retryAction?: () => void } | null>(
+    null
+  );
+
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const activeTone =
+    TONE_CHIPS.find((t) => t.id === selectedToneId) ?? TONE_CHIPS[0];
+
+  const handleSelectTone = (toneId: string) => {
+    setSelectedToneId(toneId);
+    const tone = TONE_CHIPS.find((t) => t.id === toneId);
+    if (tone) {
+      setSpeed(tone.defaultSpeed);
+    }
+  };
+
+  const insertAtCursor = (snippet: string) => {
+    const el = textareaRef.current;
+    if (!el) {
+      setText((prev) => (prev + snippet).slice(0, MAX_CHARS));
+      return;
+    }
+
+    const start = el.selectionStart ?? text.length;
+    const end = el.selectionEnd ?? text.length;
+    const next = (text.slice(0, start) + snippet + text.slice(end)).slice(
+      0,
+      MAX_CHARS
+    );
+    setText(next);
+
+    requestAnimationFrame(() => {
+      el.focus();
+      const pos = Math.min(start + snippet.length, next.length);
+      el.setSelectionRange(pos, pos);
+    });
+  };
+
+  const handleInsertSample = () => {
+    setText(activeTone.diacriticHint);
+    setError(null);
+  };
+
+  const speakWithBrowserIfAvailable = (utteranceText: string, rate: number) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(utteranceText);
+      utterance.lang = 'ar-DZ';
+      utterance.rate = rate;
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      // SpeechSynthesis is optional; WAV preview handles playback reliably
+    }
+  };
+
+  const handleGenerate = async () => {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      setError({
+        message: 'يرجى كتابة نص بالدارجة الجزائرية أو العربية قبل توليد الصوت.',
+      });
+      textareaRef.current?.focus();
+      return;
+    }
+
+    const preset =
+      VOICE_PRESETS.find((p) => p.id === selectedPresetId) ?? VOICE_PRESETS[0];
+
+    setError(null);
+    setIsGenerating(true);
+
+    try {
+      let audioBlob: Blob;
+      let durationSec: number;
+      const useRemote = settings.serverUrl.trim().length > 0;
+
+      if (useRemote) {
+        audioBlob = await requestRemoteTts({
+          serverUrl: settings.serverUrl,
+          apiKey: settings.apiKey,
+          text: trimmed,
+          voicePresetId: preset.id,
+          toneId: activeTone.id,
+          speed,
+        });
+        durationSec = await getAudioDuration(audioBlob);
+      } else {
+        const offline = synthesizeOfflineTtsWav(trimmed, speed, preset);
+        audioBlob = offline.blob;
+        durationSec = offline.durationSec;
+        speakWithBrowserIfAvailable(trimmed, speed);
+      }
+
+      const previewSnippet =
+        trimmed.length > 36 ? `${trimmed.slice(0, 36)}…` : trimmed;
+
+      const clip: AudioClip = {
+        id: crypto.randomUUID(),
+        title: previewSnippet,
+        mode: 'tts',
+        voicePresetId: preset.id,
+        voicePresetName: preset.nameAr,
+        toneLabel: activeTone.labelAr,
+        textPreview: trimmed,
+        durationSec,
+        mimeType: audioBlob.type || 'audio/wav',
+        sizeBytes: audioBlob.size,
+        blob: audioBlob,
+        createdAt: Date.now(),
+      };
+
+      await onClipSaved(clip);
+      setGeneratedClip(clip);
+      onToast(
+        'success',
+        useRemote
+          ? 'تم توليد الصوت عبر الخادم وحفظه في المكتبة.'
+          : 'تم توليد معاينة الصوت محلياً وحفظها في المكتبة!'
+      );
+    } catch (err) {
+      setError({
+        message:
+          err instanceof Error
+            ? err.message
+            : 'تعذر توليد الصوت. يرجى المحاولة مرة أخرى.',
+        retryAction: () => {
+          void handleGenerate();
+        },
+      });
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  return (
+    <section aria-label="كتابة لصوت" className="space-y-4">
+      {error && (
+        <ErrorBanner
+          message={error.message}
+          onRetry={error.retryAction}
+          onDismiss={() => setError(null)}
+        />
+      )}
+
+      {/* Darja / Arabic Text Input Card */}
+      <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-800/60">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <label
+            htmlFor="tts-text-input"
+            className="text-base font-extrabold text-slate-900 dark:text-white"
+          >
+            النص (دارجة أو فصحى)
+          </label>
+          <span className="text-xs font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+            {text.length} / {MAX_CHARS}
+          </span>
+        </div>
+
+        <textarea
+          id="tts-text-input"
+          ref={textareaRef}
+          value={text}
+          onChange={(e) => setText(e.target.value.slice(0, MAX_CHARS))}
+          rows={4}
+          placeholder="اكتب هنا بالدارجة الجزائرية أو العربية الفصحى... مثلاً: واش راكم خاوتي؟ مرحبا بيكم في صوت ديزاد!"
+          className="w-full resize-none rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/25 dark:border-slate-700 dark:bg-[#0F172A]/80 dark:text-slate-100 dark:placeholder:text-slate-500"
+        />
+
+        {/* Quick Actions: Sample Text & Clear */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleInsertSample}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-700 transition active:scale-95 hover:bg-amber-500/25 dark:text-amber-300"
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>جملة تجريبية</span>
+          </button>
+
+          {text.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setText('')}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 transition active:scale-95 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-700/60"
+            >
+              <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>مسح النص</span>
+            </button>
+          )}
+        </div>
+
+        {/* Tone Helper Chips */}
+        <div className="mt-4 space-y-2">
+          <span className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+            أسلوب ونبرة الأداء
+          </span>
+          <div className="flex flex-wrap gap-2">
+            {TONE_CHIPS.map((chip) => {
+              const isSelected = chip.id === selectedToneId;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => handleSelectTone(chip.id)}
+                  aria-pressed={isSelected}
+                  className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-bold transition active:scale-95 ${
+                    isSelected
+                      ? 'border-emerald-500 bg-emerald-500 text-white shadow-sm shadow-emerald-500/30'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-500/50 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-200'
+                  }`}
+                >
+                  {chip.labelAr}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            {activeTone.descriptionAr}
+          </p>
+        </div>
+
+        {/* Quick Darja Diacritic / Punctuation Chips */}
+        <div className="mt-3.5 space-y-2">
+          <span className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+            تشكيل وعلامات سريعة لتحسين النطق
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {DARJA_DIACRITIC_HELPERS.map((helper) => (
+              <button
+                key={helper.label}
+                type="button"
+                onClick={() => insertAtCursor(helper.insert)}
+                className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-slate-700 transition active:scale-95 hover:border-amber-500/60 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200"
+              >
+                {helper.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Voice Selector & Speed Slider Card */}
+      <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-800/60">
+        <VoicePresetSelector
+          selectedId={selectedPresetId}
+          onSelect={setSelectedPresetId}
+          label="اختر الصوت"
+        />
+
+        {/* Speed Slider */}
+        <div className="rounded-2xl border border-slate-200/80 bg-slate-50 p-3.5 dark:border-slate-700/80 dark:bg-[#0F172A]/60">
+          <div className="flex items-center justify-between">
+            <label
+              htmlFor="tts-speed-slider"
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800 dark:text-slate-100"
+            >
+              <Gauge className="h-4 w-4 text-amber-500" aria-hidden="true" />
+              <span>سرعة النطق</span>
+            </label>
+            <span
+              className="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-extrabold tabular-nums text-emerald-700 dark:text-emerald-300"
+              dir="ltr"
+            >
+              {speed.toFixed(2)}x
+            </span>
+          </div>
+
+          <input
+            id="tts-speed-slider"
+            type="range"
+            min={0.75}
+            max={1.5}
+            step={0.05}
+            value={speed}
+            onChange={(e) => setSpeed(Number(e.target.value))}
+            dir="ltr"
+            className="sawt-slider mt-1 w-full"
+          />
+
+          <div
+            className="-mt-2 flex justify-between text-[11px] font-semibold text-slate-400"
+            dir="ltr"
+          >
+            <span>0.75x بطيء</span>
+            <span>1.00x عادي</span>
+            <span>1.50x سريع</span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleGenerate}
+          disabled={isGenerating}
+          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-emerald-500 to-emerald-600 px-4 py-3 text-sm font-extrabold text-white shadow-md shadow-emerald-500/25 transition active:scale-[0.99] hover:from-emerald-600 hover:to-emerald-700 disabled:opacity-50"
+        >
+          {isGenerating ? (
+            <>
+              <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+              <span>جاري توليد الصوت...</span>
+            </>
+          ) : (
+            <>
+              <Volume2 className="h-5 w-5" aria-hidden="true" />
+              <span>توليد الصوت وحفظه</span>
+            </>
+          )}
+        </button>
+      </div>
+
+      {/* Generated Audio Output Preview */}
+      {generatedClip && (
+        <div className="space-y-2">
+          <h3 className="px-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+            الصوت المولّد (تم الحفظ في المكتبة)
+          </h3>
+          <AudioPlayerCard
+            blob={generatedClip.blob}
+            durationSec={generatedClip.durationSec}
+            title={generatedClip.title}
+            subtitle={`${generatedClip.voicePresetName} • ${generatedClip.toneLabel ?? ''} • ${formatFileSize(generatedClip.sizeBytes)}`}
+            badge="كتابة لصوت"
+            onDownload={() =>
+              triggerBlobDownload(
+                generatedClip.blob,
+                `sawt-dz-tts-${generatedClip.id.slice(0, 6)}.wav`
+              )
+            }
+          />
+        </div>
+      )}
+    </section>
+  );
+}

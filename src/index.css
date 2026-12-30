@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Cairo", "Tajawal", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --color-slate-deep: #0F172A;
+  --color-emerald-accent: #10B981;
+  --color-gold-accent: #D97706;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: hidden;
+  }
+
+  body {
+    overflow-x: hidden;
+    min-height: 100dvh;
+  }
+}
+
+/* Safe-area inset utilities for Android / iOS notched displays & Capacitor WebView */
+.pt-safe {
+  padding-top: max(env(safe-area-inset-top, 0px), 0.75rem);
+}
+
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.5rem);
+}
+
+.ps-safe {
+  padding-inline-start: env(safe-area-inset-left, 0px);
+}
+
+.pe-safe {
+  padding-inline-end: env(safe-area-inset-right, 0px);
+}
+
+/* Touch-friendly range slider styling (44px vertical hit area) */
+input[type="range"].sawt-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 44px;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].sawt-slider::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 9999px;
+  background: rgb(148 163 184 / 0.35);
+}
+
+.dark input[type="range"].sawt-slider::-webkit-slider-runnable-track {
+  background: rgb(51 65 85 / 0.9);
+}
+
+input[type="range"].sawt-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #10B981;
+  border: 3px solid #ffffff;
+  margin-top: -8px;
+  box-shadow: 0 2px 8px rgb(16 185 129 / 0.45);
+}
+
+.dark input[type="range"].sawt-slider::-webkit-slider-thumb {
+  border-color: #0F172A;
+}
+
+input[type="range"].sawt-slider::-moz-range-track {
+  height: 8px;
+  border-radius: 9999px;
+  background: rgb(148 163 184 / 0.35);
+}
+
+input[type="range"].sawt-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #10B981;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 8px rgb(16 185 129 / 0.45);
+}

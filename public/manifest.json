@@ -1,0 +1,19 @@
+{
+  "name": "صوت ديزاد — Sawt DZ",
+  "short_name": "صوت ديزاد",
+  "description": "استوديو تحويل الصوت والكتابة إلى صوت بالدارجة الجزائرية",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "dir": "rtl",
+  "lang": "ar-DZ",
+  "background_color": "#0F172A",
+  "theme_color": "#0F172A",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
