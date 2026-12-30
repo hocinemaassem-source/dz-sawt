@@ -425,7 +425,7 @@ export function LibrarySettingsTab({
             htmlFor="default-voice-select"
             className="block text-xs font-bold text-slate-700 dark:text-slate-200"
           >
-            الصوت الافتراضي
+            شخصية الصوت الافتراضية (Voice Persona)
           </label>
           <select
             id="default-voice-select"
@@ -435,7 +435,7 @@ export function LibrarySettingsTab({
           >
             {VOICE_PRESETS.map((preset) => (
               <option key={preset.id} value={preset.id}>
-                {preset.nameAr}
+                {preset.nameAr} ({preset.badge})
               </option>
             ))}
           </select>

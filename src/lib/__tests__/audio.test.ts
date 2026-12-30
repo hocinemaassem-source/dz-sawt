@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { VOICE_PRESETS } from '../../constants/presets';
 import {
   encodeWavFromPcm,
   formatDuration,
   formatFileSize,
-  synthesizeOfflineTtsWav,
   validateAudioFile,
 } from '../audio';
 import { isValidHttpUrl, normalizeServerUrl } from '../api';
@@ -66,17 +64,6 @@ describe('audio utilities', () => {
     const waveTag = String.fromCharCode(...bytes.slice(8, 12));
     expect(header).toBe('RIFF');
     expect(waveTag).toBe('WAVE');
-  });
-
-  it('synthesizes non-empty playable WAV for offline TTS', () => {
-    const result = synthesizeOfflineTtsWav(
-      'واش راكم خاوتي؟ مرحبا بيكم في صوت ديزاد',
-      1.0,
-      VOICE_PRESETS[0]
-    );
-    expect(result.blob.type).toBe('audio/wav');
-    expect(result.blob.size).toBeGreaterThan(44);
-    expect(result.durationSec).toBeGreaterThan(1);
   });
 });
 

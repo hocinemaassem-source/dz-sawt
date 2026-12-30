@@ -189,7 +189,16 @@ export async function testCloudConnection(
         return {
           ok: false,
           vendor,
-          messageAr: 'مفتاح API غير صالح أو منتهي الصلاحية. تحقق من المفتاح وحاول مجدداً.',
+          messageAr:
+            'مفتاح API غير صالح أو مقيد الصلاحيات. تحقق من إعدادات المفتاح وحاول مجدداً.',
+        };
+      }
+      if (res.status === 429) {
+        return {
+          ok: false,
+          vendor,
+          messageAr:
+            'تم تجاوز الحصة المسموح بها (Quota). انتظر قليلاً ثم أعد المحاولة أو استخدم الوضع المجاني.',
         };
       }
       return {
@@ -272,7 +281,14 @@ export async function generateCloudTTS({
 
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
-          throw new Error('مفتاح Gemini API غير صالح أو غير مصرح له.');
+          throw new Error(
+            'مفتاح Google API غير صالح أو مقيد (403). تحقق من تفعيل Gemini API في حسابك ثم أعد المحاولة.'
+          );
+        }
+        if (res.status === 429) {
+          throw new Error(
+            'تم بلوغ حد الاستخدام المجاني لـ Gemini (429 Quota). انتظر قليلاً وأعد المحاولة أو استخدم الوضع المجاني بدون مفتاح.'
+          );
         }
         throw new Error(`فشل توليد الصوت عبر Gemini TTS (رمز الخطأ ${res.status}).`);
       }

@@ -214,56 +214,6 @@ export async function processLocalVoicePreset(
   }
 }
 
-/**
- * Generates a real playable WAV audio preview for offline TTS mode
- * (accompanied by browser speechSynthesis when supported) so clips saved
- * in IndexedDB are genuinely playable and downloadable without a server.
- */
-export function synthesizeOfflineTtsWav(
-  text: string,
-  speed: number,
-  preset: VoicePreset
-): { blob: Blob; durationSec: number } {
-  const sampleRate = 22050;
-  const wordCount = Math.max(1, text.trim().split(/\s+/).length);
-  const baseDuration = Math.min(8, Math.max(1.8, (wordCount * 0.42) / speed));
-  const numSamples = Math.floor(sampleRate * baseDuration);
-  const pcm = new Float32Array(numSamples);
-
-  // Subtle melodic cadence tuned per voice preset so each preset sounds distinct
-  const baseFreq =
-    preset.id === 'dz-narrator-deep'
-      ? 150
-      : preset.id === 'dz-female-warm'
-        ? 260
-        : preset.id === 'dz-promo-energetic'
-          ? 210
-          : 185;
-
-  const syllableRate = 4.2 * speed;
-  for (let i = 0; i < numSamples; i++) {
-    const t = i / sampleRate;
-    const fadeIn = Math.min(1, t / 0.08);
-    const fadeOut = Math.min(1, (baseDuration - t) / 0.12);
-    const envelope = fadeIn * fadeOut;
-
-    const syllableMod = 0.55 + 0.45 * Math.sin(2 * Math.PI * syllableRate * t);
-    const pitchDrift = 1 + 0.08 * Math.sin(2 * Math.PI * 1.3 * t);
-    const freq = baseFreq * pitchDrift;
-
-    const fundamental = Math.sin(2 * Math.PI * freq * t);
-    const harmonic2 = 0.35 * Math.sin(2 * Math.PI * freq * 2 * t);
-    const harmonic3 = 0.15 * Math.sin(2 * Math.PI * freq * 3 * t);
-
-    pcm[i] = 0.24 * envelope * syllableMod * (fundamental + harmonic2 + harmonic3);
-  }
-
-  return {
-    blob: encodeWavFromPcm([pcm], sampleRate),
-    durationSec: baseDuration,
-  };
-}
-
 export function getExtensionForMime(mimeType: string): string {
   const lower = mimeType.toLowerCase();
   if (lower.includes('webm')) return 'webm';

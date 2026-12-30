@@ -52,6 +52,60 @@ describe('Darja text pre-processor & Cloud TTS helpers', () => {
     expect(headers['x-goog-api-key']).toBe('AQ.Ab8RN6TestKey123');
   });
 
+  it('calls gemini-2.5-flash-preview-tts with x-goog-api-key and decodes PCM L16 to WAV', async () => {
+    const pcmBytes = new Uint8Array([0, 0, 127, 64, 0, 0, 127, 64]);
+    const b64 = btoa(String.fromCharCode(...pcmBytes));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: 'audio/L16;rate=24000',
+                      data: b64,
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const blob = await generateCloudTTS({
+      apiKey: 'AQ.Ab8RN6TestKey123',
+      text: 'سلام خاوتي',
+      voice: 'dz-narrator-deep',
+      speed: 1.0,
+    });
+
+    expect(blob.type).toBe('audio/wav');
+    expect(blob.size).toBe(44 + pcmBytes.length);
+    expect(fetchMock.mock.calls[0]?.[0]).toContain('gemini-2.5-flash-preview-tts:generateContent');
+    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
+    expect(headers['x-goog-api-key']).toBe('AQ.Ab8RN6TestKey123');
+  });
+
+  it('surfaces clear Arabic quota error on Gemini 429 response', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(null, { status: 429 })
+    );
+
+    await expect(
+      generateCloudTTS({
+        apiKey: 'AQ.Ab8RN6TestKey123',
+        text: 'مرحبا',
+        voice: 'dz-narrator-deep',
+        speed: 1.0,
+      })
+    ).rejects.toThrow('429');
+  });
+
   it('rejects empty cloud API key with clear Arabic error', async () => {
     await expect(
       generateCloudTTS({

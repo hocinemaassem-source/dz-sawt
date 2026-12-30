@@ -48,6 +48,12 @@ export function SpeechToSpeechTab({
   const [selectedPresetId, setSelectedPresetId] = useState(
     settings.defaultVoice || VOICE_PRESETS[0].id
   );
+
+  useEffect(() => {
+    if (settings.defaultVoice) {
+      setSelectedPresetId(settings.defaultVoice);
+    }
+  }, [settings.defaultVoice]);
   const [isConverting, setIsConverting] = useState(false);
   const [convertedClip, setConvertedClip] = useState<AudioClip | null>(null);
   const [error, setError] = useState<{ message: string; retryAction?: () => void } | null>(

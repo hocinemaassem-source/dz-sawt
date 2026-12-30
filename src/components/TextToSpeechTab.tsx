@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Eraser,
   Gauge,
   Loader2,
   Sparkles,
+  Square,
   Volume2,
 } from 'lucide-react';
 import {
@@ -11,15 +12,14 @@ import {
   TONE_CHIPS,
   VOICE_PRESETS,
 } from '../constants/presets';
-import {
-  formatFileSize,
-  getAudioDuration,
-  synthesizeOfflineTtsWav,
-} from '../lib/audio';
+import { formatFileSize, getAudioDuration } from '../lib/audio';
 import { generateCloudTTS, preprocessDarjaText } from '../services/cloudApi';
 import { generateColabTTS } from '../services/colabApi';
 import { saveAudioToDevice } from '../services/fileSaver';
-import { speakWithFreeDeviceTTS } from '../services/freeTts';
+import {
+  speakWithFreeDeviceTTS,
+  stopFreeDeviceTTS,
+} from '../services/freeTts';
 import type { AppSettings, AudioClip } from '../types';
 import { AudioPlayerCard } from './AudioPlayerCard';
 import { ErrorBanner } from './ErrorBanner';
@@ -47,12 +47,25 @@ export function TextToSpeechTab({
   );
   const [speed, setSpeed] = useState(1.0);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isSpeakingFree, setIsSpeakingFree] = useState(false);
   const [generatedClip, setGeneratedClip] = useState<AudioClip | null>(null);
   const [error, setError] = useState<{ message: string; retryAction?: () => void } | null>(
     null
   );
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (settings.defaultVoice) {
+      setSelectedPresetId(settings.defaultVoice);
+    }
+  }, [settings.defaultVoice]);
+
+  useEffect(() => {
+    return () => {
+      void stopFreeDeviceTTS();
+    };
+  }, []);
 
   const activeTone =
     TONE_CHIPS.find((t) => t.id === selectedToneId) ?? TONE_CHIPS[0];
@@ -99,6 +112,11 @@ export function TextToSpeechTab({
     }).catch(() => {});
   };
 
+  const handleStopFreeSpeech = async () => {
+    await stopFreeDeviceTTS();
+    setIsSpeakingFree(false);
+  };
+
   const handleGenerate = async () => {
     const trimmed = text.trim();
     if (!trimmed) {
@@ -120,26 +138,24 @@ export function TextToSpeechTab({
     setIsGenerating(true);
 
     try {
-      let audioBlob: Blob;
-      let durationSec: number;
-      let sourceMode: 'free' | 'colab' | 'cloud' | 'offline' = 'free';
-
       if (settings.activeProvider === 'free') {
-        sourceMode = 'free';
-        await speakWithFreeDeviceTTS({
+        setIsSpeakingFree(true);
+        const result = await speakWithFreeDeviceTTS({
           text: preparedText,
           speed,
           voicePresetId: preset.id,
-        }).catch(() => {
-          // If speech engine is restricted in headless/silent environments, still save local preview
         });
-        const offline = synthesizeOfflineTtsWav(preparedText, speed, preset);
-        audioBlob = offline.blob;
-        durationSec = offline.durationSec;
-      } else if (
-        settings.activeProvider === 'cloud' &&
-        settings.cloudApiKey.trim()
-      ) {
+        onToast(
+          'success',
+          `تم تشغيل النطق المجاني عبر صوت الجهاز (${result.lang}) بدون مفتاح API.`
+        );
+        return;
+      }
+
+      let audioBlob: Blob;
+      let sourceMode: 'colab' | 'cloud';
+
+      if (settings.activeProvider === 'cloud') {
         sourceMode = 'cloud';
         audioBlob = await generateCloudTTS({
           apiKey: settings.cloudApiKey,
@@ -148,11 +164,7 @@ export function TextToSpeechTab({
           speed,
           preprocessDarja: settings.darjaPreprocessEnabled,
         });
-        durationSec = await getAudioDuration(audioBlob);
-      } else if (
-        settings.activeProvider === 'colab' &&
-        settings.colabBaseUrl.trim()
-      ) {
+      } else {
         sourceMode = 'colab';
         audioBlob = await generateColabTTS({
           baseUrl: settings.colabBaseUrl,
@@ -160,19 +172,9 @@ export function TextToSpeechTab({
           voice: preset.id,
           speed,
         });
-        durationSec = await getAudioDuration(audioBlob);
-      } else {
-        sourceMode = 'offline';
-        await speakWithFreeDeviceTTS({
-          text: preparedText,
-          speed,
-          voicePresetId: preset.id,
-        }).catch(() => {});
-        const offline = synthesizeOfflineTtsWav(preparedText, speed, preset);
-        audioBlob = offline.blob;
-        durationSec = offline.durationSec;
       }
 
+      const durationSec = await getAudioDuration(audioBlob);
       const previewSnippet =
         trimmed.length > 36 ? `${trimmed.slice(0, 36)}…` : trimmed;
 
@@ -195,15 +197,12 @@ export function TextToSpeechTab({
       setGeneratedClip(clip);
       onToast(
         'success',
-        sourceMode === 'free'
-          ? 'تم نطق النص مجاناً عبر صوت الجهاز وحفظه في المكتبة!'
-          : sourceMode === 'colab'
-            ? 'تم توليد الصوت عبر خادم Colab وحفظه في المكتبة.'
-            : sourceMode === 'cloud'
-              ? 'تم توليد الصوت عبر السحابة وحفظه في المكتبة.'
-              : 'تم توليد معاينة الصوت محلياً وحفظها في المكتبة!'
+        sourceMode === 'colab'
+          ? 'تم توليد الصوت عبر خادم Colab وحفظه في المكتبة.'
+          : 'تم توليد الصوت عبر السحابة وحفظه في المكتبة.'
       );
     } catch (err) {
+      setIsSpeakingFree(false);
       setError({
         message:
           err instanceof Error
@@ -407,24 +406,41 @@ export function TextToSpeechTab({
           </span>
         </button>
 
-        <button
-          type="button"
-          onClick={handleGenerate}
-          disabled={isGenerating}
-          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-emerald-500 to-emerald-600 px-4 py-3 text-sm font-extrabold text-white shadow-md shadow-emerald-500/25 transition active:scale-[0.99] hover:from-emerald-600 hover:to-emerald-700 disabled:opacity-50"
-        >
-          {isGenerating ? (
-            <>
-              <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-              <span>جاري توليد الصوت...</span>
-            </>
-          ) : (
-            <>
-              <Volume2 className="h-5 w-5" aria-hidden="true" />
-              <span>توليد الصوت وحفظه</span>
-            </>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={handleGenerate}
+            disabled={isGenerating}
+            className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-emerald-500 to-emerald-600 px-4 py-3 text-sm font-extrabold text-white shadow-md shadow-emerald-500/25 transition active:scale-[0.99] hover:from-emerald-600 hover:to-emerald-700 disabled:opacity-50"
+          >
+            {isGenerating ? (
+              <>
+                <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+                <span>جاري التوليد...</span>
+              </>
+            ) : (
+              <>
+                <Volume2 className="h-5 w-5" aria-hidden="true" />
+                <span>
+                  {settings.activeProvider === 'free'
+                    ? 'نطق الصوت مجاناً'
+                    : 'توليد الصوت وحفظه'}
+                </span>
+              </>
+            )}
+          </button>
+
+          {settings.activeProvider === 'free' && isSpeakingFree && (
+            <button
+              type="button"
+              onClick={() => void handleStopFreeSpeech()}
+              aria-label="إيقاف النطق"
+              className="flex min-h-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-2xl border border-red-500/40 bg-red-500/15 px-3 text-red-600 transition active:scale-95 hover:bg-red-500/25 dark:text-red-400"
+            >
+              <Square className="h-5 w-5 fill-current" aria-hidden="true" />
+            </button>
           )}
-        </button>
+        </div>
       </div>
 
       {/* Generated Audio Output Preview */}
